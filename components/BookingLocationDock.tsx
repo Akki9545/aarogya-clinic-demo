@@ -53,7 +53,13 @@ import {
   estimateTreatmentFee,
 } from "@/lib/clinicStore";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
+import {
+  evaluateOpdQueue,
+  findNextOpenDay,
+  nextOpenDateLabel,
+} from "@/lib/opdTime";
 import { isSafeWhatsAppUrl } from "@/lib/security";
+import { useIstClock } from "@/lib/useIstClock";
 
 const DARK_PRIMARY = "#38BDF8";
 const LIGHT_PRIMARY = "#0284C7";
@@ -344,7 +350,8 @@ export function BookingLocationDock({
   initialPatientCount = 1,
 }: BookingLocationDockProps) {
   const { isLight } = useTheme();
-  const { slots, profile, procedures, addAppointment } = useClinicStore();
+  const { slots, profile, procedures, queueSchedule, addAppointment } =
+    useClinicStore();
   const reduced = useReducedMotion() === true;
 
   // Hydration-safe local date lookup: empty string during SSR/prerender
@@ -360,7 +367,46 @@ export function BookingLocationDock({
     [todayKey],
   );
 
-  const [selectedDateIndex, setSelectedDateIndex] = useState<number>(0);
+  const [userDateIndex, setUserDateIndex] = useState<number | null>(null);
+
+  // Smart Live Queue OPD fallback: when auto schedule is on and the clinic is
+  // currently closed (IST), the booking date picker auto-selects the next
+  // open date (skipping configured closed days) unless the user picked one.
+  const istNow = useIstClock();
+  const opdSnapshot = useMemo(
+    () => evaluateOpdQueue(queueSchedule, istNow),
+    [queueSchedule, istNow],
+  );
+  const opdClosed = opdSnapshot.isClosed;
+  const opdAutoIndex = useMemo(() => {
+    if (!opdClosed || dateOptions.length === 0) return null;
+    // Map the next-open weekday (strictly after today) to the first matching
+    // index within the 5 available date options.
+    const nextWeekday = findNextOpenDay(queueSchedule.closedDays, istNow);
+    const targetIndex = dateOptions.findIndex((item) => {
+      const [year, month, day] = item.key.split("-").map(Number);
+      const candidate = new Date(year, month - 1, day);
+      return candidate.getDay() === nextWeekday;
+    });
+    return targetIndex > 0 ? targetIndex : null;
+  }, [opdClosed, dateOptions, queueSchedule.closedDays, istNow]);
+  const opdAutoLabel = useMemo(
+    () =>
+      opdClosed && opdAutoIndex !== null
+        ? nextOpenDateLabel(queueSchedule.closedDays, istNow)
+        : null,
+    [opdClosed, opdAutoIndex, queueSchedule.closedDays, istNow],
+  );
+
+  const selectedDateIndex = userDateIndex ?? (opdAutoIndex ?? 0);
+
+  const handleOpdDateSelect = useCallback(
+    (index: number) => {
+      setUserDateIndex(index);
+    },
+    [],
+  );
+
   const [patientCount, setPatientCount] = useState<number>(initialPatientCount);
   const [treatment, setTreatment] =
     useState<BookingTreatment>(initialTreatment);
@@ -633,6 +679,33 @@ export function BookingLocationDock({
                       >
                         {dateSummaryText}
                       </p>
+                      <AnimatePresence initial={false}>
+                        {userDateIndex === null &&
+                        opdAutoIndex !== null &&
+                        opdAutoLabel ? (
+                          <motion.span
+                            key="opd-autoselect-hint"
+                            initial={reduced ? false : { opacity: 0, y: -2 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={reduced ? undefined : { opacity: 0 }}
+                            transition={
+                              reduced ? INSTANT : { duration: 0.16, ease: EASE }
+                            }
+                            className="mt-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em]"
+                            style={{
+                              backgroundColor: "var(--cat-rest-bg)",
+                              color: emeraldTextHex,
+                            }}
+                          >
+                            <CalendarCheck2
+                              size={11}
+                              strokeWidth={2.3}
+                              aria-hidden="true"
+                            />
+                            <span>Auto-set to {opdAutoLabel}</span>
+                          </motion.span>
+                        ) : null}
+                      </AnimatePresence>
                     </div>
 
                     <div
@@ -651,7 +724,7 @@ export function BookingLocationDock({
                             type="button"
                             role="radio"
                             aria-checked={isActive}
-                            onClick={() => setSelectedDateIndex(idx)}
+                            onClick={() => handleOpdDateSelect(idx)}
                             whileTap={reduced ? undefined : { scale: 0.96 }}
                             transition={SPRING.pop}
                             className="spatial-focus relative inline-flex min-h-11 cursor-pointer items-center justify-center rounded-full px-3 py-2 text-xs font-semibold transition-colors"

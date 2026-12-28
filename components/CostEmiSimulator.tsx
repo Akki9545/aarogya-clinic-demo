@@ -59,8 +59,9 @@ export function CostEmiSimulator({
   initialTenureMonths = EMI_RANGE.defaultTenureMonths,
 }: CostEmiSimulatorProps) {
   const { isLight } = useTheme();
-  const { profile } = useClinicStore();
+  const { profile, compliance } = useClinicStore();
   const reduced = useReducedMotion() === true;
+  const showBundleSavingsBadge = compliance.showBundleSavingsBadge;
 
   const [treatmentAmount, setTreatmentAmount] = useState<number>(initialAmount);
   const [tenureMonths, setTenureMonths] = useState<number>(initialTenureMonths);
@@ -517,6 +518,7 @@ export function CostEmiSimulator({
                   deltaAccent={ROSE_HEX}
                   deltaGradient="linear-gradient(135deg, #F43F5E 0%, #FB7185 52%, #F97316 100%)"
                   showGlow={!isLight}
+                  showSavingsBadge={showBundleSavingsBadge}
                   className="px-3.5 py-2.5"
                 />
               </div>

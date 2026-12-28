@@ -281,6 +281,7 @@ export function DeltaBadge({
   gradient,
   animate = true,
   reduced = false,
+  visible = true,
 }: {
   /** Positive savings percentage displayed as "-N%". */
   delta: number;
@@ -290,7 +291,11 @@ export function DeltaBadge({
   gradient?: string;
   animate?: boolean;
   reduced?: boolean;
+  /** DCI opt-in: hide the percentage savings pill entirely when false. */
+  visible?: boolean;
 }) {
+  if (!visible) return null;
+
   return (
     <motion.span
       initial={animate ? { scale: 0, opacity: 0 } : false}
@@ -332,6 +337,7 @@ export function PriceDropTag({
   deltaAccent = ACCENTS.rose,
   deltaGradient = "linear-gradient(135deg, #F43F5E 0%, #FB7185 52%, #F97316 100%)",
   showGlow = true,
+  showSavingsBadge = true,
   className,
 }: {
   /** Pre-discount price. */
@@ -347,6 +353,8 @@ export function PriceDropTag({
   deltaGradient?: string;
   /** Enable ambient text glow on the discounted price (disable on light surfaces). */
   showGlow?: boolean;
+  /** DCI opt-in: hide the "-N%" savings pill when false (price math is kept). */
+  showSavingsBadge?: boolean;
   className?: string;
 }) {
   const reduced = useRM();
@@ -394,6 +402,7 @@ export function PriceDropTag({
           gradient={deltaGradient}
           animate={!reduced && inView}
           reduced={reduced}
+          visible={showSavingsBadge}
         />
       </div>
       <motion.div

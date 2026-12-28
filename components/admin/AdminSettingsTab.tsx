@@ -3,6 +3,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Building2,
+  CalendarDays,
   CheckCircle2,
   Clock,
   RotateCcw,
@@ -14,11 +15,88 @@ import { useTheme } from "@/components/ThemeProvider";
 import {
   SLOT_AVAILABILITY_OPTIONS,
   STORE_LIMITS,
+  type QueueScheduleSettings,
   type SlotAvailability,
 } from "@/lib/clinicStore";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
+import { type RateCardPriceMode } from "@/lib/rates";
 
 const PERIODS = ["Morning", "Evening"] as const;
+
+/** One-tap OPD time fields shown in the Auto OPD Schedule section. */
+const TIME_INPUTS: readonly {
+  field:
+    | "morningStart"
+    | "morningEnd"
+    | "eveningStart"
+    | "eveningEnd";
+  label: string;
+}[] = [
+  { field: "morningStart", label: "Morning Start" },
+  { field: "morningEnd", label: "Morning End" },
+  { field: "eveningStart", label: "Evening Start" },
+  { field: "eveningEnd", label: "Evening End" },
+];
+
+/** Sunday-through-Saturday closed-day pills (0 = Sunday … 6 = Saturday). */
+const CLOSED_DAY_PILLS: readonly { day: number; label: string }[] = [
+  { day: 0, label: "Sun" },
+  { day: 1, label: "Mon" },
+  { day: 2, label: "Tue" },
+  { day: 3, label: "Wed" },
+  { day: 4, label: "Thu" },
+  { day: 5, label: "Fri" },
+  { day: 6, label: "Sat" },
+];
+
+/** Segmented options for the rate card price display mode control. */
+const PRICE_MODE_OPTIONS: readonly {
+  value: RateCardPriceMode;
+  label: string;
+  hint: string;
+}[] = [
+  { value: "exact", label: "Exact", hint: "₹4,500" },
+  { value: "range", label: "Range", hint: "₹4,000 – ₹5,000" },
+  { value: "consultation", label: "On Consultation", hint: "No fee shown" },
+];
+
+/** Reused strict HH:MM pattern so cleared time inputs never patch the store. */
+const OPD_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Props for the reusable admin toggle switch. */
+interface AdminToggleProps {
+  /** Accessible element id, paired with the visible `htmlFor` label. */
+  id: string;
+  /** Whether the control is currently on. */
+  checked: boolean;
+  /** Toggles the control state. */
+  onToggle: () => void;
+}
+
+/** Compact accessible switch with a spring-animated knob. */
+function AdminToggle({ id, checked, onToggle }: AdminToggleProps) {
+  const reduced = useReducedMotion() === true;
+  return (
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={onToggle}
+      className="spatial-focus relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors"
+      style={{
+        backgroundColor: checked ? "var(--grad-emerald)" : "var(--pill-track-bg)",
+      }}
+    >
+      <motion.span
+        aria-hidden="true"
+        className="absolute h-5 w-5 rounded-full bg-white shadow-md"
+        animate={{ x: checked ? 22 : 2 }}
+        transition={reduced ? INSTANT : SPRING.entrance}
+      />
+    </button>
+  );
+}
 
 function getSlotStatusMeta(availability: SlotAvailability, isLight: boolean) {
   if (availability === "Full") {
@@ -55,8 +133,12 @@ export function AdminSettingsTab() {
   const {
     slots,
     profile,
+    compliance,
+    queueSchedule,
     updateSlotAvailability,
     updateProfile,
+    updateCompliance,
+    updateQueueSchedule,
     resetDemoData,
   } = useClinicStore();
   const reduced = useReducedMotion() === true;
@@ -76,6 +158,40 @@ export function AdminSettingsTab() {
     setConfirmReset(false);
     setResetSuccess(true);
     window.setTimeout(() => setResetSuccess(false), 3200);
+  };
+
+  const handleTimeChange = (
+    field: QueueScheduleSettings["morningStart"],
+    rawValue: string,
+  ) => {
+    if (OPD_TIME_PATTERN.test(rawValue)) {
+      updateQueueSchedule({ [field]: rawValue });
+    }
+  };
+
+  const toggleClosedDay = (day: number) => {
+    const closedDays = queueSchedule.closedDays.includes(day)
+      ? queueSchedule.closedDays.filter((entry) => entry !== day)
+      : [...queueSchedule.closedDays, day].sort(
+          (a, b) => a - b,
+        );
+    updateQueueSchedule({ closedDays });
+  };
+
+  const togglePriceMode = (value: RateCardPriceMode) => {
+    updateCompliance({ rateCardPriceMode: value });
+  };
+
+  const toggleTrustMetrics = () => {
+    updateCompliance({
+      showTrustMetrics: !compliance.showTrustMetrics,
+    });
+  };
+
+  const toggleBundleBadge = () => {
+    updateCompliance({
+      showBundleSavingsBadge: !compliance.showBundleSavingsBadge,
+    });
   };
 
   return (
@@ -197,6 +313,276 @@ export function AdminSettingsTab() {
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* Auto OPD Schedule: Hours & Closed Days */}
+      <section
+        aria-labelledby="admin-opd-heading"
+        className="glass-1 flex flex-col gap-4 rounded-[22px] p-4 sm:p-6"
+      >
+        <div className="flex items-center gap-2.5">
+          <span
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl"
+            style={{
+              backgroundColor: "var(--cat-rest-bg)",
+              color: isLight ? "#047857" : "#6EE7B7",
+            }}
+            aria-hidden="true"
+          >
+            <CalendarDays size={19} strokeWidth={2.1} />
+          </span>
+          <div>
+            <h2
+              id="admin-opd-heading"
+              className="text-[16px] font-bold tracking-[-0.01em]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              Auto OPD Schedule (IST)
+            </h2>
+            <p
+              className="text-xs"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              Outside these hours, or on closed days, the main site auto-switches
+              to &ldquo;Clinic Closed &bull; Book Tomorrow&rdquo;.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div
+            className="flex flex-col gap-3 rounded-[18px] p-3.5 sm:p-4"
+            style={{ backgroundColor: "var(--surface-inset-bg)" }}
+          >
+            <span
+              className="font-mono text-[11px] font-bold uppercase tracking-[0.12em]"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              OPD Hours
+            </span>
+            <div className="grid grid-cols-2 gap-2.5">
+              {TIME_INPUTS.map((entry) => (
+                <div key={entry.field} className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor={`opd-time-${entry.field}`}
+                    className="text-xs font-semibold"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {entry.label}
+                  </label>
+                  <input
+                    id={`opd-time-${entry.field}`}
+                    type="time"
+                    value={queueSchedule[entry.field]}
+                    onChange={(event) =>
+                      handleTimeChange(entry.field, event.target.value)
+                    }
+                    className="spatial-focus min-h-11 rounded-[14px] px-3.5 font-mono text-sm tabular-nums"
+                    style={inputStyle}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div
+            className="flex flex-col gap-3 rounded-[18px] p-3.5 sm:p-4"
+            style={{ backgroundColor: "var(--surface-inset-bg)" }}
+          >
+            <span
+              className="font-mono text-[11px] font-bold uppercase tracking-[0.12em]"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              Closed Days (Select None = Open Every Day)
+            </span>
+            <div
+              role="group"
+              aria-label="Toggle clinic closed days"
+              className="grid grid-cols-4 gap-1.5 sm:grid-cols-7"
+            >
+              {CLOSED_DAY_PILLS.map((pill) => {
+                const active = queueSchedule.closedDays.includes(pill.day);
+                return (
+                  <motion.button
+                    key={pill.day}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleClosedDay(pill.day)}
+                    whileTap={reduced ? undefined : { scale: 0.96 }}
+                    transition={SPRING.pop}
+                    className="spatial-focus inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl text-xs font-bold transition-all"
+                    style={
+                      active
+                        ? {
+                            background:
+                              "linear-gradient(135deg, #F43F5E 0%, #E11D48 100%)",
+                            color: "#FFFFFF",
+                            boxShadow:
+                              "0 6px 16px -8px rgba(244, 63, 94, 0.6)",
+                          }
+                        : {
+                            backgroundColor: "var(--glass-1-bg)",
+                            color: "var(--text-secondary)",
+                            border: "1px solid var(--surface-hairline)",
+                          }
+                    }
+                  >
+                    {pill.label}
+                  </motion.button>
+                );
+              })}
+            </div>
+            <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+              Closed days feed the next-open-date auto-set in the booking date
+              picker.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* DCI Compliance & Visibility Controls */}
+      <section
+        aria-labelledby="admin-dci-heading"
+        className="glass-1 flex flex-col gap-4 rounded-[22px] p-4 sm:p-6"
+      >
+        <div className="flex items-center gap-2.5">
+          <span
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl"
+            style={{
+              backgroundColor: "var(--cat-imp-bg)",
+              color: "var(--cat-imp-text)",
+            }}
+            aria-hidden="true"
+          >
+            <ShieldCheck size={19} strokeWidth={2.1} />
+          </span>
+          <div>
+            <h2
+              id="admin-dci-heading"
+              className="text-[16px] font-bold tracking-[-0.01em]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              DCI Compliance &amp; Visibility
+            </h2>
+            <p
+              className="text-xs"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              Control trust-metric visibility, bundle savings badges, and the
+              rate card price display mode across the main site.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div
+            className="flex min-h-16 items-center justify-between gap-3 rounded-2xl p-3.5"
+            style={{
+              backgroundColor: "var(--glass-1-bg)",
+              borderTop: "1px solid var(--surface-hairline)",
+            }}
+          >
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="dci-trust-metrics"
+                className="text-sm font-semibold"
+                style={{ color: "var(--text-primary)" }}
+              >
+                Show Trust Metrics
+              </label>
+              <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                Treated smiles, pain-free gauge, and satisfaction bento grid.
+              </p>
+            </div>
+            <AdminToggle
+              id="dci-trust-metrics"
+              checked={compliance.showTrustMetrics}
+              onToggle={toggleTrustMetrics}
+            />
+          </div>
+
+          <div
+            className="flex min-h-16 items-center justify-between gap-3 rounded-2xl p-3.5"
+            style={{
+              backgroundColor: "var(--glass-1-bg)",
+              borderTop: "1px solid var(--surface-hairline)",
+            }}
+          >
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="dci-bundle-badge"
+                className="text-sm font-semibold"
+                style={{ color: "var(--text-primary)" }}
+              >
+                Show Bundle Savings Badge
+              </label>
+              <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                The &ldquo;-NN%&rdquo; spring badge on the EMI Simulator bundle.
+              </p>
+            </div>
+            <AdminToggle
+              id="dci-bundle-badge"
+              checked={compliance.showBundleSavingsBadge}
+              onToggle={toggleBundleBadge}
+            />
+          </div>
+
+          <div
+            className="flex flex-col gap-2.5 rounded-2xl p-3.5 sm:col-span-2"
+            style={{
+              backgroundColor: "var(--glass-1-bg)",
+              borderTop: "1px solid var(--surface-hairline)",
+            }}
+          >
+            <label
+              className="text-sm font-semibold"
+              style={{ color: "var(--text-primary)" }}
+            >
+              Rate Card Price Display Mode
+            </label>
+            <div
+              role="radiogroup"
+              aria-label="Rate card price display mode"
+              className="grid grid-cols-3 gap-1.5"
+            >
+              {PRICE_MODE_OPTIONS.map((option) => {
+                const active = compliance.rateCardPriceMode === option.value;
+                return (
+                  <motion.button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => togglePriceMode(option.value)}
+                    whileTap={reduced ? undefined : { scale: 0.97 }}
+                    transition={SPRING.pop}
+                    className="spatial-focus flex min-h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 transition-colors"
+                    style={
+                      active
+                        ? {
+                            background: "var(--grad-brand)",
+                            color: "#FFFFFF",
+                            boxShadow:
+                              "0 8px 20px -8px rgba(14, 165, 233, 0.55)",
+                          }
+                        : {
+                            backgroundColor: "var(--surface-inset-bg)",
+                            color: "var(--text-secondary)",
+                          }
+                    }
+                  >
+                    <span className="text-[12px] font-bold">
+                      {option.label}
+                    </span>
+                    <span className="font-mono text-[10px] opacity-75">
+                      {option.hint}
+                    </span>
+                  </motion.button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </section>
 

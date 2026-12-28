@@ -11,10 +11,13 @@ import {
 } from "react";
 import {
   DEFAULT_CLINIC_STORE,
+  QUEUE_PRESETS,
   STORE_LIMITS,
+  applyCompliancePatch,
   applyLiveQueuePatch,
   applyProcedurePatch,
   applyProfilePatch,
+  applyQueueSchedulePatch,
   cloneDefaultClinicStore,
   createLocalStorageAdapter,
   createStoreId,
@@ -25,6 +28,7 @@ import {
   isValidSlotAvailability,
   type AppointmentRecord,
   type AppointmentStatus,
+  type ClinicComplianceSettings,
   type ClinicProcedure,
   type ClinicProfile,
   type ClinicStoreAdapter,
@@ -32,6 +36,8 @@ import {
   type LiveQueueState,
   type NewAppointmentInput,
   type NewProcedureInput,
+  type QueuePresetId,
+  type QueueScheduleSettings,
   type SlotAvailability,
 } from "@/lib/clinicStore";
 import { sanitizeStoredText } from "@/lib/security";
@@ -50,8 +56,18 @@ export interface ClinicStoreContextValue {
   procedures: ClinicProcedure[];
   /** Convenience slice for all appointments (newest first). */
   appointments: AppointmentRecord[];
+  /** Convenience slice for DCI compliance & privacy visibility settings. */
+  compliance: ClinicComplianceSettings;
+  /** Convenience slice for IST OPD auto-schedule settings. */
+  queueSchedule: QueueScheduleSettings;
   /** Update live queue fields (clamps waiting count and wait minutes safely). */
   updateLiveQueue: (patch: Partial<LiveQueueState>) => void;
+  /** Apply a one-tap Free/Normal/Busy queue preset atomically. */
+  applyQueuePreset: (presetId: QueuePresetId) => void;
+  /** Update DCI compliance & visibility settings. */
+  updateCompliance: (patch: Partial<ClinicComplianceSettings>) => void;
+  /** Update IST OPD auto-schedule settings (times, closed days, auto toggle). */
+  updateQueueSchedule: (patch: Partial<QueueScheduleSettings>) => void;
   /** Update editable clinic profile details. */
   updateProfile: (patch: Partial<ClinicProfile>) => void;
   /** Update availability for one appointment slot window. */
@@ -187,6 +203,34 @@ export function ClinicStoreProvider({
       liveQueue: applyLiveQueuePatch(prev.liveQueue, patch),
     }));
   }, []);
+
+  const applyQueuePreset = useCallback((presetId: QueuePresetId) => {
+    const preset = QUEUE_PRESETS[presetId];
+    updateState((prev) => ({
+      ...prev,
+      liveQueue: applyLiveQueuePatch(prev.liveQueue, { ...preset.patch }),
+    }));
+  }, []);
+
+  const updateCompliance = useCallback(
+    (patch: Partial<ClinicComplianceSettings>) => {
+      updateState((prev) => ({
+        ...prev,
+        compliance: applyCompliancePatch(prev.compliance, patch),
+      }));
+    },
+    [],
+  );
+
+  const updateQueueSchedule = useCallback(
+    (patch: Partial<QueueScheduleSettings>) => {
+      updateState((prev) => ({
+        ...prev,
+        queueSchedule: applyQueueSchedulePatch(prev.queueSchedule, patch),
+      }));
+    },
+    [],
+  );
 
   const updateProfile = useCallback((patch: Partial<ClinicProfile>) => {
     updateState((prev) => ({
@@ -397,7 +441,12 @@ export function ClinicStoreProvider({
       slots: state.slots,
       procedures: state.procedures,
       appointments: state.appointments,
+      compliance: state.compliance,
+      queueSchedule: state.queueSchedule,
       updateLiveQueue,
+      applyQueuePreset,
+      updateCompliance,
+      updateQueueSchedule,
       updateProfile,
       updateSlotAvailability,
       updateProcedure,
@@ -412,6 +461,9 @@ export function ClinicStoreProvider({
     [
       state,
       updateLiveQueue,
+      applyQueuePreset,
+      updateCompliance,
+      updateQueueSchedule,
       updateProfile,
       updateSlotAvailability,
       updateProcedure,

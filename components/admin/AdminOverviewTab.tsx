@@ -2,28 +2,36 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
+  Activity,
   ArrowRight,
   CalendarCheck2,
   CheckCircle2,
   Clock,
+  Gauge,
   IndianRupee,
   Megaphone,
   Minus,
   Plus,
   Radio,
   Users,
+  type LucideIcon,
 } from "lucide-react";
 import { useMemo } from "react";
 import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { PulseBars } from "@/components/MotionPrimitives";
 import { useTheme } from "@/components/ThemeProvider";
 import {
+  QUEUE_PRESETS,
+  QUEUE_PRESET_IDS,
   QUEUE_STATUS_PRESETS,
   STORE_LIMITS,
   formatLiveQueueText,
   getQueueTone,
+  type QueuePresetId,
 } from "@/lib/clinicStore";
 import { INSTANT, SPRING } from "@/lib/motion";
+import { evaluateOpdQueue } from "@/lib/opdTime";
+import { useIstClock } from "@/lib/useIstClock";
 import { formatFeeINR } from "@/lib/rates";
 
 /** Props for the Admin Console Overview & Live Queue Control tab. */
@@ -33,6 +41,12 @@ export interface AdminOverviewTabProps {
 }
 
 const WAIT_PRESETS = [0, 10, 20, 30, 45] as const;
+
+const PRESET_ICONS: Record<QueuePresetId, LucideIcon> = {
+  free: Activity,
+  normal: Users,
+  busy: Gauge,
+};
 
 /**
  * Admin Overview tab: tactile big `- / +` steppers for live waiting patients
@@ -47,10 +61,25 @@ export function AdminOverviewTab({
     liveQueue,
     profile,
     appointments,
+    queueSchedule,
     updateLiveQueue,
     updateProfile,
+    updateQueueSchedule,
+    applyQueuePreset,
   } = useClinicStore();
   const reduced = useReducedMotion() === true;
+
+  const istNow = useIstClock();
+  const opdSnapshot = useMemo(
+    () => evaluateOpdQueue(queueSchedule, istNow),
+    [queueSchedule, istNow],
+  );
+
+  const activePresetId = QUEUE_PRESET_IDS.find(
+    (id) =>
+      QUEUE_PRESETS[id].patch.statusLabel === liveQueue.statusLabel &&
+      QUEUE_PRESETS[id].patch.waitingPatients === liveQueue.waitingPatients,
+  );
 
   const queueTone = getQueueTone(liveQueue.statusLabel);
   const queueText = formatLiveQueueText(liveQueue);
@@ -278,6 +307,147 @@ export function AdminOverviewTab({
           </p>
         </article>
       </div>
+
+      {/* Smart Queue Presets + Auto OPD Schedule (IST) Toggle */}
+      <section
+        aria-labelledby="queue-presets-heading"
+        className="glass-1 flex flex-col gap-4 rounded-[22px] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+      >
+        <div className="flex min-w-0 flex-col gap-2.5">
+          <div className="flex items-center gap-2">
+            <span
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg"
+              style={{
+                backgroundColor: "var(--cat-diag-bg)",
+                color: "var(--cat-diag-text)",
+              }}
+              aria-hidden="true"
+            >
+              <Gauge size={15} strokeWidth={2.1} />
+            </span>
+            <h2
+              id="queue-presets-heading"
+              className="text-sm font-bold tracking-[-0.01em]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              Smart Live Queue Presets
+            </h2>
+          </div>
+          <div
+            role="radiogroup"
+            aria-label="Apply one-tap queue presets"
+            className="grid grid-cols-3 gap-1.5"
+          >
+            {QUEUE_PRESET_IDS.map((presetId) => {
+              const preset = QUEUE_PRESETS[presetId];
+              const Icon = PRESET_ICONS[presetId];
+              const active = activePresetId === presetId;
+              return (
+                <motion.button
+                  key={presetId}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => applyQueuePreset(presetId)}
+                  whileTap={reduced ? undefined : { scale: 0.97 }}
+                  transition={SPRING.pop}
+                  className="spatial-focus relative flex min-h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 transition-colors"
+                  style={
+                    active
+                      ? {
+                          background: "var(--grad-brand)",
+                          color: "#FFFFFF",
+                          boxShadow: "0 8px 20px -8px rgba(14, 165, 233, 0.55)",
+                        }
+                      : {
+                          backgroundColor: "var(--surface-inset-bg)",
+                          color: "var(--text-secondary)",
+                        }
+                  }
+                >
+                  <Icon size={14} strokeWidth={2.2} aria-hidden="true" />
+                  <span className="font-mono text-[11px] font-bold">
+                    {preset.label}
+                  </span>
+                </motion.button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-2 sm:w-[320px]">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="auto-opd-toggle"
+              className="cursor-pointer text-xs font-semibold"
+              style={{ color: "var(--text-primary)" }}
+            >
+              Auto OPD Schedule (IST)
+            </label>
+            <button
+              id="auto-opd-toggle"
+              type="button"
+              role="switch"
+              aria-checked={queueSchedule.autoOpdSchedule}
+              onClick={() =>
+                updateQueueSchedule({
+                  autoOpdSchedule: !queueSchedule.autoOpdSchedule,
+                })
+              }
+              className="spatial-focus relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors"
+              style={{
+                backgroundColor: queueSchedule.autoOpdSchedule
+                  ? "var(--grad-emerald)"
+                  : "var(--pill-track-bg)",
+              }}
+            >
+              <motion.span
+                aria-hidden="true"
+                className="absolute h-5 w-5 rounded-full bg-white shadow-md"
+                animate={{ x: queueSchedule.autoOpdSchedule ? 22 : 2 }}
+                transition={reduced ? INSTANT : SPRING.entrance}
+              />
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <span
+              className="shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em]"
+              style={
+                opdSnapshot.isClosed
+                  ? {
+                      backgroundColor: "rgba(244, 63, 94, 0.14)",
+                      color: isLight ? "#E11D48" : "#FB7185",
+                    }
+                  : opdSnapshot.autoFallback
+                    ? {
+                        backgroundColor: "var(--cat-rest-bg)",
+                        color: isLight ? "#047857" : "#6EE7B7",
+                      }
+                    : {
+                        backgroundColor: "var(--cat-diag-bg)",
+                        color: "var(--cat-diag-text)",
+                      }
+              }
+            >
+              {opdSnapshot.isClosed
+                ? "Auto-Closed Now"
+                : opdSnapshot.autoFallback
+                  ? "Live Queue"
+                  : "Auto Off"}
+            </span>
+            <span
+              className="min-w-0 truncate text-[11px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {opdSnapshot.isClosed
+                ? "Main site shows the Closed • Book Tomorrow fallback."
+                : opdSnapshot.autoFallback
+                  ? "Main site shows the live queue pill."
+                  : "Manual queue status controls the pill."}
+            </span>
+          </div>
+        </div>
+      </section>
 
       {/* Big Tactile Steppers for Waiting Patients & Est. Wait Time */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

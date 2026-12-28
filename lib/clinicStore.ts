@@ -16,8 +16,10 @@ import {
 import { CLINIC_INFO } from "@/lib/clinic";
 import {
   COMPLIANCE_META,
+  RATE_CARD_PRICE_MODES,
   RATE_PROCEDURES,
   type RateCategory,
+  type RateCardPriceMode,
   type RateLanguage,
 } from "@/lib/rates";
 import { DOCTOR_CREDENTIALS } from "@/lib/treatments";
@@ -105,6 +107,86 @@ export interface LiveQueueState {
   /** Operational status text displayed to visitors. */
   statusLabel: string;
 }
+
+/** DCI ethics & privacy visibility toggles for the public site. */
+export interface ClinicComplianceSettings {
+  /** Show statistical marketing counters and comfort meters on `/`. */
+  showTrustMetrics: boolean;
+  /** Opt-in percentage savings badge on the EMI preventive bundle add-on. */
+  showBundleSavingsBadge: boolean;
+  /** Rate card fee display mode: exact numeric, indicative band, or localized "On Consultation". */
+  rateCardPriceMode: RateCardPriceMode;
+}
+
+/** IST OPD auto-schedule settings powering the Smart Live Queue fallback. */
+export interface QueueScheduleSettings {
+  /** Automatically show a "Clinic Closed • Book Tomorrow" fallback outside OPD hours. */
+  autoOpdSchedule: boolean;
+  /** Morning OPD start time, 24h "HH:MM". */
+  morningStart: string;
+  /** Morning OPD end time, 24h "HH:MM". */
+  morningEnd: string;
+  /** Evening OPD start time, 24h "HH:MM". */
+  eveningStart: string;
+  /** Evening OPD end time, 24h "HH:MM". */
+  eveningEnd: string;
+  /** Weekdays the clinic is fully closed (0=Sun … 6=Sat). */
+  closedDays: number[];
+}
+
+/** One-tap queue preset identifiers for the admin overview tab. */
+export type QueuePresetId = "free" | "normal" | "busy";
+
+/** One-tap live queue presets applied instantly from /admin. */
+export const QUEUE_PRESETS: Record<
+  QueuePresetId,
+  { label: string; patch: LiveQueueState }
+> = {
+  free: {
+    label: "Free",
+    patch: {
+      waitingPatients: 0,
+      estWaitMinutes: 0,
+      statusLabel: "Open — Immediate Seating",
+    },
+  },
+  normal: {
+    label: "Normal",
+    patch: {
+      waitingPatients: 2,
+      estWaitMinutes: 10,
+      statusLabel: "Open — Accepting Walk-Ins",
+    },
+  },
+  busy: {
+    label: "Busy",
+    patch: {
+      waitingPatients: 5,
+      estWaitMinutes: 25,
+      statusLabel: "High Walk-In Volume",
+    },
+  },
+};
+
+/** Ordered one-tap queue preset identifiers. */
+export const QUEUE_PRESET_IDS = Object.keys(QUEUE_PRESETS) as QueuePresetId[];
+
+/** Default DCI compliance visibility settings. */
+export const DEFAULT_COMPLIANCE_SETTINGS: ClinicComplianceSettings = {
+  showTrustMetrics: true,
+  showBundleSavingsBadge: false,
+  rateCardPriceMode: "exact",
+};
+
+/** Default IST OPD auto-schedule settings. */
+export const DEFAULT_QUEUE_SCHEDULE: QueueScheduleSettings = {
+  autoOpdSchedule: true,
+  morningStart: "10:00",
+  morningEnd: "14:00",
+  eveningStart: "17:00",
+  eveningEnd: "21:00",
+  closedDays: [0],
+};
 
 /** Semantic tone derived from a queue status label. */
 export type QueueTone = "open" | "busy" | "closed";
@@ -225,6 +307,10 @@ export interface ClinicStoreState {
   updatedAt: string;
   /** Live waiting room count, wait time, and status banner. */
   liveQueue: LiveQueueState;
+  /** DCI ethics & privacy visibility controls (trust metrics, bundle badge, price mode). */
+  compliance: ClinicComplianceSettings;
+  /** IST OPD auto-schedule powering the Smart Live Queue fallback. */
+  queueSchedule: QueueScheduleSettings;
   /** Editable clinic profile and contact settings. */
   profile: ClinicProfile;
   /** Live availability across appointment time windows. */
@@ -354,6 +440,8 @@ export const DEFAULT_CLINIC_STORE: ClinicStoreState = {
     estWaitMinutes: 10,
     statusLabel: "Open — Accepting Walk-Ins",
   },
+  compliance: { ...DEFAULT_COMPLIANCE_SETTINGS },
+  queueSchedule: { ...DEFAULT_QUEUE_SCHEDULE, closedDays: [...DEFAULT_QUEUE_SCHEDULE.closedDays] },
   profile: {
     clinicName: CLINIC_INFO.name,
     clinicFullName: CLINIC_INFO.fullName,
@@ -408,6 +496,11 @@ export function cloneDefaultClinicStore(
     schemaVersion: CLINIC_STORE_VERSION,
     updatedAt: timestamp ?? SEED_UPDATED_AT,
     liveQueue: { ...DEFAULT_CLINIC_STORE.liveQueue },
+    compliance: { ...DEFAULT_CLINIC_STORE.compliance },
+    queueSchedule: {
+      ...DEFAULT_CLINIC_STORE.queueSchedule,
+      closedDays: [...DEFAULT_CLINIC_STORE.queueSchedule.closedDays],
+    },
     profile: { ...DEFAULT_CLINIC_STORE.profile },
     slots: DEFAULT_CLINIC_STORE.slots.map((slot) => ({ ...slot })),
     procedures: DEFAULT_CLINIC_STORE.procedures.map((proc) => ({
@@ -558,6 +651,16 @@ export function isValidAppointmentStatus(value: unknown): value is AppointmentSt
   return typeof value === "string" && VALID_STATUSES.has(value as AppointmentStatus);
 }
 
+/** Runtime type guard for rate card price display modes. */
+export function isValidRateCardPriceMode(
+  value: unknown,
+): value is RateCardPriceMode {
+  return (
+    typeof value === "string" &&
+    RATE_CARD_PRICE_MODES.includes(value as RateCardPriceMode)
+  );
+}
+
 /** Runtime type guard for rate card procedure categories. */
 export function isValidProcedureCategory(
   value: unknown,
@@ -647,6 +750,75 @@ export function applyLiveQueuePatch(
         ? sanitizeInlineText(statusRaw, STORE_LIMITS.statusLabel) ||
           prev.statusLabel
         : prev.statusLabel,
+  };
+}
+
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Parse a 24h "HH:MM" string into minutes-from-midnight, or null when invalid. */
+function parseOpdTime(value: string): number | null {
+  const match = TIME_PATTERN.exec(value);
+  if (!match) return null;
+  return Number.parseInt(match[1], 10) * 60 + Number.parseInt(match[2], 10);
+}
+
+/** Merge a partial compliance visibility update with explicit field allowlisting. */
+export function applyCompliancePatch(
+  prev: ClinicComplianceSettings,
+  patch: Partial<ClinicComplianceSettings>,
+): ClinicComplianceSettings {
+  if (!isRecord(patch)) return prev;
+  const trustRaw = getOwn(patch, "showTrustMetrics");
+  const badgeRaw = getOwn(patch, "showBundleSavingsBadge");
+  const modeRaw = getOwn(patch, "rateCardPriceMode");
+  return {
+    showTrustMetrics:
+      typeof trustRaw === "boolean" ? trustRaw : prev.showTrustMetrics,
+    showBundleSavingsBadge:
+      typeof badgeRaw === "boolean" ? badgeRaw : prev.showBundleSavingsBadge,
+    rateCardPriceMode: isValidRateCardPriceMode(modeRaw)
+      ? modeRaw
+      : prev.rateCardPriceMode,
+  };
+}
+
+/** Merge a partial queue schedule update with time validation and day clamping. */
+export function applyQueueSchedulePatch(
+  prev: QueueScheduleSettings,
+  patch: Partial<QueueScheduleSettings>,
+): QueueScheduleSettings {
+  if (!isRecord(patch)) return prev;
+  const autoRaw = getOwn(patch, "autoOpdSchedule");
+  const closedRaw = getOwn(patch, "closedDays");
+
+  const pickTime = (
+    key: "morningStart" | "morningEnd" | "eveningStart" | "eveningEnd",
+    fallback: string,
+  ): string => {
+    const raw = getOwn(patch, key);
+    if (typeof raw === "string" && parseOpdTime(raw) !== null) return raw;
+    return fallback;
+  };
+
+  let closedDays = prev.closedDays;
+  if (Array.isArray(closedRaw)) {
+    const days = new Set<number>();
+    for (const entry of closedRaw) {
+      if (typeof entry === "number" && Number.isInteger(entry)) {
+        days.add(((entry % 7) + 7) % 7);
+      }
+    }
+    closedDays = Array.from(days).sort((a, b) => a - b);
+  }
+
+  return {
+    autoOpdSchedule:
+      typeof autoRaw === "boolean" ? autoRaw : prev.autoOpdSchedule,
+    morningStart: pickTime("morningStart", prev.morningStart),
+    morningEnd: pickTime("morningEnd", prev.morningEnd),
+    eveningStart: pickTime("eveningStart", prev.eveningStart),
+    eveningEnd: pickTime("eveningEnd", prev.eveningEnd),
+    closedDays,
   };
 }
 
@@ -793,6 +965,63 @@ function normalizeLiveQueue(value: unknown): LiveQueueState {
       def.statusLabel,
       STORE_LIMITS.statusLabel,
     ),
+  };
+}
+
+function normalizeCompliance(value: unknown): ClinicComplianceSettings {
+  const def = DEFAULT_COMPLIANCE_SETTINGS;
+  if (!isRecord(value)) return { ...def };
+  const trustRaw = getOwn(value, "showTrustMetrics");
+  const badgeRaw = getOwn(value, "showBundleSavingsBadge");
+  const modeRaw = getOwn(value, "rateCardPriceMode");
+  return {
+    showTrustMetrics:
+      typeof trustRaw === "boolean" ? trustRaw : def.showTrustMetrics,
+    showBundleSavingsBadge:
+      typeof badgeRaw === "boolean" ? badgeRaw : def.showBundleSavingsBadge,
+    rateCardPriceMode: isValidRateCardPriceMode(modeRaw)
+      ? modeRaw
+      : def.rateCardPriceMode,
+  };
+}
+
+function normalizeQueueSchedule(
+  value: unknown,
+): QueueScheduleSettings {
+  const def = DEFAULT_QUEUE_SCHEDULE;
+  if (!isRecord(value)) {
+    return { ...def, closedDays: [...def.closedDays] };
+  }
+  const autoRaw = getOwn(value, "autoOpdSchedule");
+  const closedRaw = getOwn(value, "closedDays");
+
+  const pickTime = (key: string, fallback: string): string => {
+    const raw = getOwn(value, key);
+    if (typeof raw === "string" && parseOpdTime(raw) !== null) return raw;
+    return fallback;
+  };
+
+  let closedDays: number[];
+  if (Array.isArray(closedRaw)) {
+    const days = new Set<number>();
+    for (const entry of closedRaw) {
+      if (typeof entry === "number" && Number.isInteger(entry)) {
+        days.add(((entry % 7) + 7) % 7);
+      }
+    }
+    closedDays = Array.from(days).sort((a, b) => a - b);
+  } else {
+    closedDays = [...def.closedDays];
+  }
+
+  return {
+    autoOpdSchedule:
+      typeof autoRaw === "boolean" ? autoRaw : def.autoOpdSchedule,
+    morningStart: pickTime("morningStart", def.morningStart),
+    morningEnd: pickTime("morningEnd", def.morningEnd),
+    eveningStart: pickTime("eveningStart", def.eveningStart),
+    eveningEnd: pickTime("eveningEnd", def.eveningEnd),
+    closedDays,
   };
 }
 
@@ -1085,6 +1314,8 @@ export function normalizeClinicStore(raw: unknown): ClinicStoreState | null {
     schemaVersion: CLINIC_STORE_VERSION,
     updatedAt: toSafeTimestamp(getOwn(raw, "updatedAt"), SEED_UPDATED_AT),
     liveQueue: normalizeLiveQueue(liveQueueRaw),
+    compliance: normalizeCompliance(getOwn(raw, "compliance")),
+    queueSchedule: normalizeQueueSchedule(getOwn(raw, "queueSchedule")),
     profile: normalizeProfile(profileRaw),
     slots: normalizeSlots(slotsRaw),
     procedures: normalizeProcedures(proceduresRaw),

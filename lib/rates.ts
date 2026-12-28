@@ -9,6 +9,33 @@ export type RateLanguage = "en" | "mr" | "hi";
 /** Filterable dental procedure categories. */
 export type RateCategory = "all" | "diagnostics" | "restorative" | "implants";
 
+/** Rate card & standee fee display modes powering DCI price-privacy. */
+export type RateCardPriceMode = "exact" | "range" | "consultation";
+
+/** Ordered rate card price display mode options for segmented controls. */
+export const RATE_CARD_PRICE_MODES: readonly RateCardPriceMode[] = [
+  "exact",
+  "range",
+  "consultation",
+] as const;
+
+/** Localized "on consultation" fee replacement copy per language. */
+export const CONSULTATION_FEE_LABEL: Record<RateLanguage, string> = {
+  en: "On Consultation",
+  mr: "तपासणीनंतर",
+  hi: "परामर्श के बाद",
+};
+
+/** Small mono labels above fee cells, localized per price display mode. */
+export const PRICE_MODE_FEE_LABELS: Record<
+  RateCardPriceMode,
+  Record<RateLanguage, string>
+> = {
+  exact: { en: "From", mr: "सुरुवात", hi: "प्रारंभ" },
+  range: { en: "Indicative Band", mr: "अंदाजित दर पट्टी", hi: "अनुमानित दर पट्टी" },
+  consultation: { en: "Fee", mr: "शुल्क", hi: "शुल्क" },
+};
+
 /** Language selector button definition. */
 export interface LanguageOption {
   /** Stable locale code. */
@@ -311,4 +338,29 @@ export const RATE_PROCEDURES: readonly RateProcedure[] = [
 /** Format an integer INR fee with Indian digit grouping and rupee prefix. */
 export function formatFeeINR(amount: number): string {
   return `\u20B9${Math.round(amount).toLocaleString("en-IN")}`;
+}
+
+/**
+ * Format an approximate indicative fee band (e.g. "₹4,000 – ₹5,000") for the
+ * rate card "range" price display mode. Rounding: 500 under ₹5,000, 1,000 at
+ * ₹5,000–₹24,999, 5,000 at ₹25,000 and above; the band top is the next
+ * rounding step (or +1,000 for large fees that round exactly to the step).
+ */
+export function formatFeeRangeINR(startingFee: number): string {
+  const fee = Math.max(0, Math.round(startingFee));
+
+  let step: number;
+  if (fee < 5000) {
+    step = 500;
+  } else if (fee < 25000) {
+    step = 1000;
+  } else {
+    step = 5000;
+  }
+
+  const lower = Math.round(fee / step) * step;
+  const upper =
+    lower >= fee ? Math.max(fee, lower + 1000) : Math.ceil(fee / step) * step;
+
+  return `${formatFeeINR(lower)} – ${formatFeeINR(upper)}`;
 }

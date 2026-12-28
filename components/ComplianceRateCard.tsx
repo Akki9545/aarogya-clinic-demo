@@ -38,10 +38,13 @@ import {
 } from "@/lib/security";
 import {
   COMPLIANCE_META,
+  CONSULTATION_FEE_LABEL,
   LANGUAGE_OPTIONS,
+  PRICE_MODE_FEE_LABELS,
   RATE_CATEGORIES,
   RATE_COPY,
   formatFeeINR,
+  formatFeeRangeINR,
   type RateCategory,
   type RateLanguage,
 } from "@/lib/rates";
@@ -116,7 +119,7 @@ export function ComplianceRateCard({
   initialCategory = "all",
 }: ComplianceRateCardProps) {
   const { isLight } = useTheme();
-  const { procedures, profile } = useClinicStore();
+  const { procedures, profile, compliance } = useClinicStore();
   const reduced = useReducedMotion() === true;
   const isMounted = useSyncExternalStore(
     subscribeNoop,
@@ -142,6 +145,41 @@ export function ComplianceRateCard({
     LANGUAGE_OPTIONS.find((item) => item.code === language) ??
     LANGUAGE_OPTIONS[0];
   const scriptClass = isDevanagari ? "font-devanagari" : "";
+
+  const priceMode = compliance.rateCardPriceMode;
+
+  /** Render a fee value honoring the DCI price-privacy display mode. */
+  const renderFee = useCallback(
+    (fee: number): string => {
+      if (priceMode === "consultation") {
+        return CONSULTATION_FEE_LABEL[language];
+      }
+      if (priceMode === "range") {
+        return formatFeeRangeINR(fee);
+      }
+      return formatFeeINR(fee);
+    },
+    [priceMode, language],
+  );
+
+  /** Small localized label above each fee cell, adapting to the mode. */
+  const feeLabel = PRICE_MODE_FEE_LABELS[priceMode][language];
+
+  /** Slightly condensed fee typography so band / consultation labels fit 360px. */
+  const feeCellClass =
+    priceMode === "consultation"
+      ? "text-[13px]"
+      : priceMode === "range"
+        ? "text-[14px] sm:text-[15px]"
+        : "text-[16px]";
+
+  /** Mode-aware fee column header (keeps exact-mode "Starting Fee" copy). */
+  const feeColumnHeader =
+    priceMode === "consultation"
+      ? PRICE_MODE_FEE_LABELS.consultation[language]
+      : priceMode === "range"
+        ? PRICE_MODE_FEE_LABELS.range[language]
+        : copy.columns.startingFee;
 
   const visibleProcedures = useMemo<readonly ClinicProcedure[]>(
     () => procedures.filter((item) => item.visible),
@@ -594,7 +632,7 @@ export function ComplianceRateCard({
                     <span className="font-mono">#</span>
                     <span>{copy.columns.procedure}</span>
                     <span>{copy.columns.category}</span>
-                    <span className="text-right">{copy.columns.startingFee}</span>
+                    <span className="text-right">{feeColumnHeader}</span>
                     <span className="text-right">{copy.columns.action}</span>
                   </div>
 
@@ -669,13 +707,13 @@ export function ComplianceRateCard({
                               className="block font-mono text-[10px] font-medium uppercase tracking-[0.08em]"
                               style={{ color: "var(--text-tertiary)" }}
                             >
-                              {copy.startingFrom}
+                              {feeLabel}
                             </span>
                             <span
-                              className="font-mono text-[16px] font-bold tabular-nums transition-colors group-hover:text-[var(--accent-primary)]"
+                              className={`font-mono font-bold tabular-nums transition-colors group-hover:text-[var(--accent-primary)] ${feeCellClass}`}
                               style={{ color: "var(--text-primary)" }}
                             >
-                              {formatFeeINR(proc.startingFee)}
+                              {renderFee(proc.startingFee)}
                             </span>
                           </div>
 
@@ -766,13 +804,13 @@ export function ComplianceRateCard({
                               className="block font-mono text-[10px] font-medium uppercase tracking-[0.06em]"
                               style={{ color: "var(--text-tertiary)" }}
                             >
-                              {copy.startingFrom}
+                              {feeLabel}
                             </span>
                             <span
-                              className="font-mono text-[16px] font-bold leading-none tabular-nums"
+                              className={`font-mono font-bold leading-none tabular-nums ${feeCellClass}`}
                               style={{ color: catVisual.textVar }}
                             >
-                              {formatFeeINR(proc.startingFee)}
+                              {renderFee(proc.startingFee)}
                             </span>
                           </div>
                         </div>
@@ -1058,7 +1096,11 @@ export function ComplianceRateCard({
                       <div className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left">
                         <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-slate-200 pb-1">
                           <span className="font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-teal-700">
-                            Published Fees (Starting)
+                            {priceMode === "range"
+                              ? "Published Fees (Indicative Band)"
+                              : priceMode === "consultation"
+                                ? "Published Fees (On Consultation)"
+                                : "Published Fees (Starting)"}
                           </span>
                           <span className="font-mono text-[9px] font-semibold text-slate-500">
                             {visibleProcedures.length} Listed
@@ -1079,7 +1121,7 @@ export function ComplianceRateCard({
                                   {proc.code}. {proc.title[language]}
                                 </span>
                                 <span className="shrink-0 font-mono font-bold tabular-nums text-slate-900">
-                                  {formatFeeINR(proc.startingFee)}
+                                  {renderFee(proc.startingFee)}
                                 </span>
                               </div>
                             ))}

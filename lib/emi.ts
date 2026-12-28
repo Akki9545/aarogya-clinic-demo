@@ -53,7 +53,7 @@ export const EMI_TENURES: readonly EmiTenureOption[] = [
 
 /** Optional diagnostic bundle add-on displayed with PriceDropTag. */
 export const PREVENTIVE_BUNDLE = {
-  title: "Add Digital 3D CBCT Scan + Scaling Bundle",
+  title: "Preventive Care Bundle (Diagnostic Scan + Scaling)",
   subtitle: "Low-radiation 3D diagnostic imaging paired with ultrasonic scaling & polish.",
   originalPrice: 2500,
   discountedPrice: 1950,
@@ -106,7 +106,7 @@ export function buildPlanWhatsAppHref({
     : `Custom Treatment Estimate (${formatINR(treatmentAmount)})`;
 
   const bundleLine = includeBundle
-    ? `Included — 3D CBCT Scan + Scaling Bundle (${formatINR(PREVENTIVE_BUNDLE.discountedPrice)}, saved ${formatINR(PREVENTIVE_BUNDLE.savings)})`
+    ? `Included — ${PREVENTIVE_BUNDLE.title} (${formatINR(PREVENTIVE_BUNDLE.discountedPrice)}, saved ${formatINR(PREVENTIVE_BUNDLE.savings)})`
     : "Not included";
 
   const tenureOption =

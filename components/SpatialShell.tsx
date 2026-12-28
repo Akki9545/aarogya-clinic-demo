@@ -9,6 +9,7 @@ import {
   Calculator,
   Calendar,
   CalendarCheck2,
+  Clock,
   HeartPulse,
   LayoutGrid,
   Lock,
@@ -24,6 +25,7 @@ import Link from "next/link";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -40,6 +42,8 @@ import {
   getQueueTone,
 } from "@/lib/clinicStore";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
+import { evaluateOpdQueue, nextOpenDateLabel } from "@/lib/opdTime";
+import { useIstClock } from "@/lib/useIstClock";
 
 const NAV_ICONS: Record<SectionId, LucideIcon> = {
   overview: LayoutGrid,
@@ -66,13 +70,33 @@ export interface SpatialShellProps {
  */
 export function SpatialShell({ children }: SpatialShellProps) {
   const { isLight, toggleTheme } = useTheme();
-  const { liveQueue, profile } = useClinicStore();
+  const { liveQueue, profile, queueSchedule } = useClinicStore();
   const reduced = useReducedMotion() === true;
   const [activeId, setActiveId] = useState<SectionId>("overview");
   const scrollLockUntil = useRef<number>(0);
 
-  const queueTone = getQueueTone(liveQueue.statusLabel);
-  const queueText = formatLiveQueueText(liveQueue);
+  /**
+   * Hydration-safe IST clock: SSR and the client's first render use a fixed
+   * seed, then the real time is adopted in an effect and refreshed every 60s.
+   */
+  const istNow = useIstClock();
+  const opdSnapshot = useMemo(
+    () => evaluateOpdQueue(queueSchedule, istNow),
+    [queueSchedule, istNow],
+  );
+  const nextOpenDateText = useMemo(
+    () =>
+      opdSnapshot.isClosed
+        ? nextOpenDateLabel(queueSchedule.closedDays, istNow)
+        : null,
+    [opdSnapshot.isClosed, queueSchedule, istNow],
+  );
+
+  const opdClosedNow = opdSnapshot.isClosed;
+  const queueTone = opdClosedNow ? "closed" : getQueueTone(liveQueue.statusLabel);
+  const queueText = opdClosedNow
+    ? `Clinic Closed • Book Tomorrow${nextOpenDateText ? ` (${nextOpenDateText})` : ""}`
+    : formatLiveQueueText(liveQueue);
   const phoneHref = buildTelHref(profile.phoneDisplay);
   const noticeText = profile.noticeBanner.trim();
   const pulseAccent =
@@ -169,6 +193,21 @@ export function SpatialShell({ children }: SpatialShellProps) {
     },
     [reduced],
   );
+
+  /** Smooth-scroll to the booking dock when the OPD auto schedule is closed. */
+  const navigateToBook = useCallback(() => {
+    const target = document.getElementById("book");
+    if (!target) return;
+    setActiveId("book");
+    scrollLockUntil.current = Date.now() + 750;
+    target.scrollIntoView({
+      behavior: reduced ? "auto" : "smooth",
+      block: "start",
+    });
+    if (window.location.hash !== "#book") {
+      window.history.replaceState(null, "", "#book");
+    }
+  }, [reduced]);
 
   return (
     <div className="relative isolate flex min-h-screen flex-col overflow-x-clip">
@@ -276,19 +315,43 @@ export function SpatialShell({ children }: SpatialShellProps) {
           {/* Center (xl+): Live queue status pill with PulseBars */}
           <div className="hidden justify-center xl:flex">
             <div
-              className="glass-queue inline-flex items-center gap-2.5 rounded-full px-4 py-2"
+              className={`glass-queue inline-flex items-center gap-2.5 rounded-full px-4 py-2 ${
+                opdClosedNow ? "cursor-pointer" : ""
+              }`}
               style={queuePillStyle}
               role="status"
               aria-live="polite"
+              onClick={opdClosedNow ? () => navigateToBook() : undefined}
+              onKeyDown={
+                opdClosedNow
+                  ? (event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        navigateToBook();
+                      }
+                    }
+                  : undefined
+              }
+              tabIndex={opdClosedNow ? 0 : undefined}
             >
-              <PulseBars
-                active={queueTone === "open"}
-                level={queueTone === "busy" ? 0.56 : 0.84}
-                height={14}
-                bars={5}
-                accent={pulseAccent}
-                className="w-9 shrink-0"
-              />
+              {opdClosedNow ? (
+                <span
+                  className="grid h-5 w-5 shrink-0 place-items-center"
+                  style={{ color: pulseAccent }}
+                  aria-hidden="true"
+                >
+                  <Clock size={16} strokeWidth={2.2} />
+                </span>
+              ) : (
+                <PulseBars
+                  active={queueTone === "open"}
+                  level={queueTone === "busy" ? 0.56 : 0.84}
+                  height={14}
+                  bars={5}
+                  accent={pulseAccent}
+                  className="w-9 shrink-0"
+                />
+              )}
               <span
                 className="whitespace-nowrap font-mono text-xs font-medium tabular-nums"
                 style={{ color: "var(--text-primary)" }}
@@ -433,25 +496,50 @@ export function SpatialShell({ children }: SpatialShellProps) {
         {/* Mobile / tablet compact live queue pill (< xl) */}
         <div className="mt-2 flex justify-center xl:hidden">
           <div
-            className="glass-queue inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1.5"
+            className={`glass-queue inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1.5 ${
+              opdClosedNow
+                ? "spatial-focus cursor-pointer"
+                : ""
+            }`}
             style={queuePillStyle}
             role="status"
             aria-live="polite"
+            onClick={opdClosedNow ? navigateToBook : undefined}
+            tabIndex={opdClosedNow ? 0 : undefined}
           >
-            <PulseBars
-              active={queueTone === "open"}
-              level={queueTone === "busy" ? 0.56 : 0.84}
-              height={12}
-              bars={5}
-              accent={pulseAccent}
-              className="w-9 shrink-0"
-            />
+            {opdClosedNow ? (
+              <span
+                className="grid h-5 w-5 shrink-0 place-items-center"
+                style={{ color: pulseAccent }}
+                aria-hidden="true"
+              >
+                <Clock size={15} strokeWidth={2.2} />
+              </span>
+            ) : (
+              <PulseBars
+                active={queueTone === "open"}
+                level={queueTone === "busy" ? 0.56 : 0.84}
+                height={12}
+                bars={5}
+                accent={pulseAccent}
+                className="w-9 shrink-0"
+              />
+            )}
             <span
               className="truncate font-mono text-[11px] font-medium tabular-nums sm:text-xs"
               style={{ color: "var(--text-primary)" }}
             >
               {queueText}
             </span>
+            {opdClosedNow ? (
+              <span
+                className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-[0.08em]"
+                style={{ color: pulseAccent }}
+                aria-hidden="true"
+              >
+                Book
+              </span>
+            ) : null}
           </div>
         </div>
 

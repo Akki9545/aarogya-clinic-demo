@@ -112,7 +112,8 @@ export function SpatialHero({
   initialTreatmentId = "implants",
 }: SpatialHeroProps) {
   const { isLight } = useTheme();
-  const { profile, liveQueue, slots } = useClinicStore();
+  const { profile, liveQueue, slots, compliance } = useClinicStore();
+  const showTrustMetrics = compliance.showTrustMetrics;
   const reduced = useReducedMotion() === true;
 
   const [selectedId, setSelectedId] = useState<TreatmentId>(initialTreatmentId);
@@ -773,7 +774,9 @@ export function SpatialHero({
             </div>
           </article>
 
-          {/* Live Clinic Metrics Bento: 2-card compact grid + wide card */}
+          {/* Live Clinic Metrics Bento: 2-card compact grid + wide card.
+              DCI visibility control: hidden when trust metrics are off. */}
+          {showTrustMetrics ? (
           <div className="grid grid-cols-2 gap-3 sm:gap-4">
             {/* Treated Smiles Card — Cobalt Indigo accent */}
             <article
@@ -921,6 +924,7 @@ export function SpatialHero({
               </div>
             </article>
           </div>
+          ) : null}
 
           {/* Today's Schedule Glass Card */}
           <article className="glass-1 rounded-[22px] p-4 sm:p-5">
