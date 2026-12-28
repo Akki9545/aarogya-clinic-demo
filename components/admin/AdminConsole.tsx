@@ -6,6 +6,7 @@ import {
   CalendarCheck2,
   Inbox,
   LayoutDashboard,
+  MessageCircle,
   Moon,
   Radio,
   ReceiptText,
@@ -14,18 +15,26 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { useTheme } from "@/components/ThemeProvider";
 import { AdminAppointmentsTab } from "@/components/admin/AdminAppointmentsTab";
 import { AdminOverviewTab } from "@/components/admin/AdminOverviewTab";
+import { AdminQuickSendTab } from "@/components/admin/AdminQuickSendTab";
 import { AdminRateCardTab } from "@/components/admin/AdminRateCardTab";
 import { AdminReviewInboxTab } from "@/components/admin/AdminReviewInboxTab";
 import { AdminSettingsTab } from "@/components/admin/AdminSettingsTab";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
+import type { QuickSendPrefill } from "@/lib/postOpGuides";
 
-type AdminTabId = "overview" | "appointments" | "rates" | "review" | "settings";
+type AdminTabId =
+  | "overview"
+  | "appointments"
+  | "rates"
+  | "quicksend"
+  | "review"
+  | "settings";
 
 interface AdminNavItem {
   id: AdminTabId;
@@ -58,6 +67,14 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     icon: ReceiptText,
   },
   {
+    id: "quicksend",
+    label: "WhatsApp Quick Send",
+    shortLabel: "Send",
+    description:
+      "Zero-API care guides, 6-month recalls, follow-ups, and review shields.",
+    icon: MessageCircle,
+  },
+  {
     id: "review",
     label: "Review Shield Inbox",
     shortLabel: "Reviews",
@@ -85,10 +102,24 @@ export function AdminConsole() {
   const { profile, appointments, unreadFeedbackCount } = useClinicStore();
   const reduced = useReducedMotion() === true;
   const [activeTab, setActiveTab] = useState<AdminTabId>("overview");
+  const [quickSendPrefill, setQuickSendPrefill] = useState<QuickSendPrefill | null>(null);
 
   const pendingCount = useMemo(
     () => appointments.filter((apt) => apt.status === "Pending").length,
     [appointments],
+  );
+
+  /**
+   * One-tap handoff from the Appointments Manager: pre-fill the WhatsApp
+   * composer with the patient's name, phone, template, and matching procedure,
+   * then jump to the Quick Send tab.
+   */
+  const handleQuickSendPrefill = useCallback(
+    (prefill: QuickSendPrefill) => {
+      setQuickSendPrefill(prefill);
+      setActiveTab("quicksend");
+    },
+    [],
   );
 
   const activeNav =
@@ -257,7 +288,12 @@ export function AdminConsole() {
                   key={item.id}
                   type="button"
                   aria-current={isActive ? "page" : undefined}
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => {
+                    if (item.id !== "quicksend") {
+                      setQuickSendPrefill(null);
+                    }
+                    setActiveTab(item.id);
+                  }}
                   className="spatial-focus relative flex min-h-12 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-left transition-colors"
                   style={{
                     color: isActive ? "#FFFFFF" : "var(--text-secondary)",
@@ -287,11 +323,13 @@ export function AdminConsole() {
                         ? "Rate Card"
                         : item.shortLabel === "Bookings"
                           ? "Appointments"
-                          : item.shortLabel === "Reviews"
-                            ? "Review Shield"
-                            : item.shortLabel === "Queue"
-                              ? "Live Queue"
-                              : "Slots & Settings"}
+                          : item.shortLabel === "Send"
+                            ? "Quick Send"
+                            : item.shortLabel === "Reviews"
+                              ? "Review Shield"
+                              : item.shortLabel === "Queue"
+                                ? "Live Queue"
+                                : "Slots & Settings"}
                     </span>
                   </span>
                   {item.id === "review" && unreadFeedbackCount > 0 ? (
@@ -388,9 +426,11 @@ export function AdminConsole() {
                   onOpenAppointments={() => setActiveTab("appointments")}
                 />
               ) : activeTab === "appointments" ? (
-                <AdminAppointmentsTab />
+                <AdminAppointmentsTab onQuickSend={handleQuickSendPrefill} />
               ) : activeTab === "rates" ? (
                 <AdminRateCardTab />
+              ) : activeTab === "quicksend" ? (
+                <AdminQuickSendTab prefill={quickSendPrefill} />
               ) : activeTab === "review" ? (
                 <AdminReviewInboxTab />
               ) : (
@@ -401,12 +441,12 @@ export function AdminConsole() {
         </main>
       </div>
 
-      {/* Mobile / Tablet Bottom Glass Dock (360px safe, 4 equal tabs) */}
+      {/* Mobile / Tablet Bottom Glass Dock (360px safe, 6 equal tabs) */}
       <nav
         aria-label="Mobile admin navigation"
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden"
       >
-        <div className="glass-2 pointer-events-auto grid w-full max-w-[440px] grid-cols-5 rounded-full p-1">
+        <div className="glass-2 pointer-events-auto grid w-full max-w-[440px] grid-cols-6 rounded-full p-1">
           {ADMIN_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -415,8 +455,13 @@ export function AdminConsole() {
                 key={item.id}
                 type="button"
                 aria-current={isActive ? "page" : undefined}
-                onClick={() => setActiveTab(item.id)}
-                className="spatial-focus relative flex min-h-11 min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1 transition-colors"
+                onClick={() => {
+                  if (item.id !== "quicksend") {
+                    setQuickSendPrefill(null);
+                  }
+                  setActiveTab(item.id);
+                }}
+                className="spatial-focus relative flex min-h-11 min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1 transition-colors"
                 style={{
                   color: isActive ? "#FFFFFF" : "var(--text-secondary)",
                 }}

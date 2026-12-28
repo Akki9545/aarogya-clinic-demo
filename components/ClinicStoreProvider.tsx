@@ -41,9 +41,11 @@ import {
   type PrivateFeedback,
   type QueuePresetId,
   type QueueScheduleSettings,
+  type QuickSendLogEntry,
   type SlotAvailability,
 } from "@/lib/clinicStore";
 import { sanitizeMessageText, sanitizeStoredText } from "@/lib/security";
+import { isValidCareTemplate, isValidIndianPhone10 } from "@/lib/postOpGuides";
 
 /** Public actions and live state exposed by `useClinicStore()`. */
 export interface ClinicStoreContextValue {
@@ -65,6 +67,8 @@ export interface ClinicStoreContextValue {
   queueSchedule: QueueScheduleSettings;
   /** Convenience slice for the private 1–3 star Review Shield inbox. */
   privateFeedbacks: PrivateFeedback[];
+  /** Convenience slice for the last 10 zero-API WhatsApp quick-sends. */
+  quickSendLog: QuickSendLogEntry[];
   /** Unread count badge for the Review Shield inbox. */
   unreadFeedbackCount: number;
   /** Update live queue fields (clamps waiting count and wait minutes safely). */
@@ -102,6 +106,8 @@ export interface ClinicStoreContextValue {
   toggleFeedbackStatus: (id: string) => void;
   /** Remove a private feedback entry by id. */
   deleteFeedback: (id: string) => void;
+  /** Record a zero-API WhatsApp quick-send action (keeps the last 10). */
+  addQuickSendLogEntry: (entry: Omit<QuickSendLogEntry, "id" | "createdAt">) => void;
   /** Restore seeded defaults and sync all open tabs immediately. */
   resetDemoData: () => void;
 }
@@ -492,6 +498,32 @@ export function ClinicStoreProvider({
     }));
   }, []);
 
+  const addQuickSendLogEntry = useCallback(
+    (entry: Omit<QuickSendLogEntry, "id" | "createdAt">) => {
+      if (!isValidIndianPhone10(entry.phone10)) return;
+      const record: QuickSendLogEntry = {
+        id: createStoreId("qsl"),
+        patientName:
+          sanitizeStoredText(entry.patientName, STORE_LIMITS.patientName) ||
+          "Patient",
+        phone10: entry.phone10,
+        template: isValidCareTemplate(entry.template)
+          ? entry.template
+          : "followup",
+        createdAt: new Date().toISOString(),
+      };
+
+      updateState((prev) => ({
+        ...prev,
+        quickSendLog: [record, ...prev.quickSendLog].slice(
+          0,
+          STORE_LIMITS.maxQuickSendLog,
+        ),
+      }));
+    },
+    [],
+  );
+
   const resetDemoData = useCallback(() => {
     commitState(cloneDefaultClinicStore(new Date().toISOString()));
   }, []);
@@ -516,6 +548,7 @@ export function ClinicStoreProvider({
       compliance: state.compliance,
       queueSchedule: state.queueSchedule,
       privateFeedbacks: state.privateFeedbacks,
+      quickSendLog: state.quickSendLog,
       unreadFeedbackCount,
       updateLiveQueue,
       applyQueuePreset,
@@ -533,6 +566,7 @@ export function ClinicStoreProvider({
       addPrivateFeedback,
       toggleFeedbackStatus,
       deleteFeedback,
+      addQuickSendLogEntry,
       resetDemoData,
     }),
     [
@@ -554,6 +588,7 @@ export function ClinicStoreProvider({
       addPrivateFeedback,
       toggleFeedbackStatus,
       deleteFeedback,
+      addQuickSendLogEntry,
       resetDemoData,
     ],
   );

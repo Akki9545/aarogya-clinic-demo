@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  HeartPulse,
   Lock,
   MapPin,
   MessageCircle,
@@ -1445,6 +1446,19 @@ export function BookingLocationDock({
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-2">
+          <Link
+            href="/care"
+            className="spatial-focus inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-semibold transition-colors hover:bg-[var(--surface-hover)]"
+            style={{
+              backgroundColor: "var(--surface-inset-bg)",
+              borderTop: "1px solid var(--surface-hairline)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <HeartPulse size={12} strokeWidth={2.2} aria-hidden="true" />
+            <span>Post-Op Care</span>
+          </Link>
+
           <Link
             href="/admin"
             className="spatial-focus inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-semibold transition-colors hover:bg-[var(--surface-hover)]"

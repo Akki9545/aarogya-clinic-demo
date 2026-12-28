@@ -24,6 +24,10 @@ import {
 } from "@/lib/rates";
 import { DOCTOR_CREDENTIALS } from "@/lib/treatments";
 import {
+  isValidCareTemplate,
+  isValidIndianPhone10,
+} from "@/lib/postOpGuides";
+import {
   buildSafeTelHref,
   isDangerousKey,
   isSafeHttpUrl,
@@ -81,6 +85,8 @@ export const STORE_LIMITS = {
   reviewUrl: 500,
   feedbackMessage: 600,
   maxPrivateFeedbacks: 100,
+  quickSendLog: 600,
+  maxQuickSendLog: 10,
 } as const;
 
 /** Discrete slot availability options managed from /admin. */
@@ -359,6 +365,22 @@ export interface ClinicStoreState {
   appointments: AppointmentRecord[];
   /** Private 1–3 star Review Shield feedback inbox entries. */
   privateFeedbacks: PrivateFeedback[];
+  /** Last 10 zero-API WhatsApp quick-send actions logged by the admin. */
+  quickSendLog: QuickSendLogEntry[];
+}
+
+/** Zero-API WhatsApp quick-send log entry recorded by the admin console. */
+export interface QuickSendLogEntry {
+  /** Stable unique log identifier. */
+  id: string;
+  /** Patient full name addressed in the outbound message. */
+  patientName: string;
+  /** Sanitized 10-digit Indian mobile the message was sent to. */
+  phone10: string;
+  /** Template key that produced the outbound message. */
+  template: string;
+  /** ISO timestamp of the quick-send action. */
+  createdAt: string;
 }
 
 /** Input payload for adding a new appointment from #book or /admin. */
@@ -557,6 +579,7 @@ export const DEFAULT_CLINIC_STORE: ClinicStoreState = {
   })),
   appointments: SEED_APPOINTMENTS.map((apt) => ({ ...apt })),
   privateFeedbacks: SEED_PRIVATE_FEEDBACKS.map((fb) => ({ ...fb })),
+  quickSendLog: [],
 };
 
 /** Returns a fresh deep clone of the default demo clinic store. */
@@ -583,6 +606,7 @@ export function cloneDefaultClinicStore(
     privateFeedbacks: DEFAULT_CLINIC_STORE.privateFeedbacks.map(
       (fb) => ({ ...fb }),
     ),
+    quickSendLog: [],
   };
 }
 
@@ -1229,6 +1253,54 @@ function safeStoredHttpUrl(
   return cleaned;
 }
 
+/** Normalize the admin's recent zero-API WhatsApp quick-send log array. */
+function normalizeQuickSendLog(value: unknown): QuickSendLogEntry[] {
+  if (!Array.isArray(value)) return [];
+
+  const parsed: QuickSendLogEntry[] = [];
+  const seenIds = new Set<string>();
+  for (const item of value) {
+    if (parsed.length >= STORE_LIMITS.maxQuickSendLog) break;
+    if (!isRecord(item)) continue;
+
+    const id = toSafeOptionalStoredString(
+      getOwn(item, "id"),
+      "",
+      STORE_LIMITS.id,
+    );
+    const patientName = toSafeOptionalStoredString(
+      getOwn(item, "patientName"),
+      "",
+      STORE_LIMITS.patientName,
+    );
+    const phoneRaw = toSafeOptionalStoredString(
+      getOwn(item, "phone10"),
+      "",
+      STORE_LIMITS.patientPhone,
+    );
+    if (!id || seenIds.has(id) || !patientName || !isValidIndianPhone10(phoneRaw)) {
+      continue;
+    }
+
+    const templateRaw = getOwn(item, "template");
+    const template =
+      isValidCareTemplate(templateRaw)
+        ? templateRaw
+        : "followup";
+
+    seenIds.add(id);
+    parsed.push({
+      id,
+      patientName,
+      phone10: phoneRaw,
+      template,
+      createdAt: toSafeTimestamp(getOwn(item, "createdAt"), SEED_UPDATED_AT),
+    });
+  }
+
+  return parsed;
+}
+
 /** Normalize the private 1–3 star Review Shield feedback inbox array. */
 function normalizePrivateFeedbacks(value: unknown): PrivateFeedback[] {
   if (!Array.isArray(value)) {
@@ -1488,6 +1560,7 @@ export function normalizeClinicStore(raw: unknown): ClinicStoreState | null {
   const slotsRaw = getOwn(raw, "slots");
   const proceduresRaw = getOwn(raw, "procedures");
   const appointmentsRaw = getOwn(raw, "appointments");
+  const quickSendLogRaw = getOwn(raw, "quickSendLog");
 
   if (
     !isRecord(liveQueueRaw) ||
@@ -1511,6 +1584,7 @@ export function normalizeClinicStore(raw: unknown): ClinicStoreState | null {
     appointments: normalizeAppointments(appointmentsRaw),
     // Older persisted snapshots without the key merge safely into the seed.
     privateFeedbacks: normalizePrivateFeedbacks(getOwn(raw, "privateFeedbacks")),
+    quickSendLog: normalizeQuickSendLog(quickSendLogRaw),
   };
 }
 

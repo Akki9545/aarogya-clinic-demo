@@ -5,9 +5,11 @@ import {
   AlertCircle,
   CalendarClock,
   Check,
+  HeartPulse,
   MessageCircle,
   Phone,
   Plus,
+  Star,
   Trash2,
   UserPlus,
   X,
@@ -23,9 +25,14 @@ import {
   APPOINTMENT_STATUSES,
   STORE_LIMITS,
   estimateTreatmentFee,
+  type AppointmentRecord,
   type AppointmentStatus,
 } from "@/lib/clinicStore";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
+import {
+  quickSendShortcutFor,
+  type QuickSendPrefill,
+} from "@/lib/postOpGuides";
 import { formatFeeINR } from "@/lib/rates";
 import { buildSafeTelHref } from "@/lib/security";
 
@@ -36,12 +43,22 @@ const FILTER_OPTIONS: readonly FilterStatus[] = [
   ...APPOINTMENT_STATUSES,
 ] as const;
 
+interface AdminAppointmentsTabProps {
+  /**
+   * Optional handoff to the WhatsApp Quick Send composer. One-tap "Send Care
+   * Guide" / "Request Feedback" rows call this with a pre-filled payload and
+   * the console jumps to the Quick Send tab.
+   */
+  onQuickSend?: (prefill: QuickSendPrefill) => void;
+}
+
 /**
  * Admin Appointments Manager tab: filterable list across all workflow
- * statuses, 1-click status transitions, direct WhatsApp reply links, and
- * an inline "+ Add Walk-In Appointment" form.
+ * statuses, 1-click status transitions, direct WhatsApp reply links, one-tap
+ * "Send Care Guide" / "Request Feedback" shortcuts into the Quick Send
+ * composer, and an inline "+ Add Walk-In Appointment" form.
  */
-export function AdminAppointmentsTab() {
+export function AdminAppointmentsTab({ onQuickSend }: AdminAppointmentsTabProps) {
   const { isLight } = useTheme();
   const {
     appointments,
@@ -94,6 +111,35 @@ export function AdminAppointmentsTab() {
     }
     return Array.from(set);
   }, [procedures]);
+
+  /**
+   * Build a Quick Send prefill for the "Send Care Guide" 1-tap shortcut:
+   * resolve the matching post-op / follow-up template for the appointment's
+   * treatment and hand the patient's name + phone straight to the composer.
+   */
+  const buildCareGuidePrefill = (apt: AppointmentRecord): QuickSendPrefill => {
+    const shortcut = quickSendShortcutFor(apt.treatment);
+    if (shortcut) {
+      return {
+        patientName: apt.patientName,
+        phone: apt.patientPhone,
+        template: shortcut.template,
+        procedure: shortcut.procedure,
+      };
+    }
+    return {
+      patientName: apt.patientName,
+      phone: apt.patientPhone,
+      template: "followup",
+    };
+  };
+
+  /** Build a Quick Send prefill for the "Request Feedback" 1-tap shortcut. */
+  const buildFeedbackPrefill = (apt: AppointmentRecord): QuickSendPrefill => ({
+    patientName: apt.patientName,
+    phone: apt.patientPhone,
+    template: "review",
+  });
 
   const getStatusStyle = (aptStatus: AppointmentStatus) => {
     if (aptStatus === "Confirmed") {
@@ -706,6 +752,53 @@ export function AdminAppointmentsTab() {
                         No Phone Saved
                       </span>
                     )}
+
+                    {onQuickSend ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onQuickSend(buildCareGuidePrefill(apt))}
+                          aria-label={`Send care guide to ${apt.patientName}`}
+                          title="Pre-fill the Quick Send composer with a matching post-op care guide"
+                          className="spatial-focus inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors sm:px-3.5"
+                          style={{
+                            backgroundColor: "var(--surface-inset-bg)",
+                            color: "var(--accent-primary)",
+                            borderTop: "1px solid var(--pill-track-spec)",
+                          }}
+                        >
+                          <HeartPulse
+                            size={14}
+                            strokeWidth={2.1}
+                            aria-hidden="true"
+                          />
+                          <span className="whitespace-nowrap">
+                            Send Care Guide
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onQuickSend(buildFeedbackPrefill(apt))}
+                          aria-label={`Request feedback from ${apt.patientName}`}
+                          title="Pre-fill the Quick Send composer with a review shield message"
+                          className="spatial-focus inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors sm:px-3.5"
+                          style={{
+                            backgroundColor: "var(--surface-inset-bg)",
+                            color: "var(--accent-indigo)",
+                            borderTop: "1px solid var(--pill-track-spec)",
+                          }}
+                        >
+                          <Star
+                            size={14}
+                            strokeWidth={2.1}
+                            aria-hidden="true"
+                          />
+                          <span className="whitespace-nowrap">
+                            Request Feedback
+                          </span>
+                        </button>
+                      </>
+                    ) : null}
 
                     {isConfirmingDelete ? (
                       <div className="flex items-center gap-1.5">

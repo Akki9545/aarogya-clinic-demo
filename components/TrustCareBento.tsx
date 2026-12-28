@@ -3,12 +3,14 @@
 import { motion, useReducedMotion } from "framer-motion";
 import {
   Heart,
+  HeartPulse,
   MessageCircle,
   PackageCheck,
   ShieldCheck,
   Sparkles,
   TrendingUp,
 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import {
   BarLabelsChart,
@@ -92,39 +94,61 @@ export function TrustCareBento({
         className="flex flex-col gap-5 sm:gap-6"
       >
         {/* Section Header */}
-        <div className="flex flex-col gap-3 px-0.5">
-          <div
-            className="inline-flex w-fit max-w-full items-center gap-2 rounded-2xl px-3.5 py-1.5 sm:rounded-full"
-            style={{
-              background: isLight
-                ? "linear-gradient(135deg, rgba(255,228,230,0.72) 0%, rgba(209,250,229,0.72) 100%)"
-                : "linear-gradient(135deg, rgba(244,63,94,0.16) 0%, rgba(16,185,129,0.14) 100%)",
-              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.45)",
-            }}
-          >
-            <ShieldCheck
-              size={14}
-              strokeWidth={2.2}
-              className="shrink-0"
-              style={{ color: emeraldTextHex }}
-              aria-hidden="true"
-            />
-            <span
-              className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] sm:text-[11px] sm:tracking-[0.09em]"
+        <div className="flex flex-col gap-3 px-0.5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-3">
+            <div
+              className="inline-flex w-fit max-w-full items-center gap-2 rounded-2xl px-3.5 py-1.5 sm:rounded-full"
+              style={{
+                background: isLight
+                  ? "linear-gradient(135deg, rgba(255,228,230,0.72) 0%, rgba(209,250,229,0.72) 100%)"
+                  : "linear-gradient(135deg, rgba(244,63,94,0.16) 0%, rgba(16,185,129,0.14) 100%)",
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.45)",
+              }}
+            >
+              <ShieldCheck
+                size={14}
+                strokeWidth={2.2}
+                className="shrink-0"
+                style={{ color: emeraldTextHex }}
+                aria-hidden="true"
+              />
+              <span
+                className="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] sm:text-[11px] sm:tracking-[0.09em]"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {CARE_EYEBROW}
+              </span>
+            </div>
+
+            <h2
+              id="heading-care"
+              className="text-[24px] font-bold leading-[1.15] tracking-[-0.025em] sm:text-[32px] xl:text-[36px]"
               style={{ color: "var(--text-primary)" }}
             >
-              {CARE_EYEBROW}
-            </span>
+              Clinical Precision.{" "}
+              <span className="text-gradient-brand">Human-First Care.</span>
+            </h2>
           </div>
 
-          <h2
-            id="heading-care"
-            className="text-[24px] font-bold leading-[1.15] tracking-[-0.025em] sm:text-[32px] xl:text-[36px]"
-            style={{ color: "var(--text-primary)" }}
+          {/* Subtle Post-Op Care Guide link to the tri-lingual /care page */}
+          <Link
+            href="/care"
+            className="spatial-focus inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-bold sm:px-4 sm:text-[12px]"
+            style={{
+              backgroundColor: "var(--surface-inset-bg)",
+              borderTop: "1px solid var(--surface-hairline)",
+              color: "var(--text-secondary)",
+            }}
           >
-            Clinical Precision.{" "}
-            <span className="text-gradient-brand">Human-First Care.</span>
-          </h2>
+            <HeartPulse size={13} strokeWidth={2.2} aria-hidden="true" />
+            <span>Post-Op Care Guide</span>
+            <span
+              aria-hidden="true"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              (EN / MR / HI)
+            </span>
+          </Link>
         </div>
 
         {/* 12-Column Responsive Bento Grid */}
