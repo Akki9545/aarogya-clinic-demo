@@ -78,6 +78,15 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/review",
+        headers: [
+          {
+            key: "X-Robots-Tag",
+            value: "noindex, nofollow",
+          },
+        ],
+      },
     ];
   },
 };

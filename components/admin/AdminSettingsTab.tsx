@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
+import Link from "next/link";
 import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { useTheme } from "@/components/ThemeProvider";
 import {
@@ -907,6 +908,79 @@ export function AdminSettingsTab() {
               className="spatial-focus min-h-11 rounded-[14px] px-3.5 text-sm placeholder:opacity-55"
               style={inputStyle}
             />
+          </div>
+
+          <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="clinic-maps-url"
+                className="text-xs font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                Google Maps URL
+              </label>
+              <p
+                className="text-[11px] leading-relaxed"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                Synced to the Map link on /, the .vcf download, and the QR standee.
+              </p>
+            </div>
+            <input
+              id="clinic-maps-url"
+              type="url"
+              inputMode="url"
+              maxLength={STORE_LIMITS.mapsUrl}
+              value={profile.googleMapsUrl}
+              onChange={(event) =>
+                updateProfile({ googleMapsUrl: event.target.value })
+              }
+              placeholder="https://maps.google.com/?q=…"
+              className="spatial-focus min-h-11 rounded-[14px] px-3.5 font-mono text-[13px]"
+              style={inputStyle}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="clinic-review-url"
+                className="text-xs font-semibold"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                Google Business Review URL
+              </label>
+              <Link
+                href="/review"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="spatial-focus inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-[11px] font-bold transition-colors hover:bg-[var(--surface-hover)]"
+                style={{
+                  backgroundColor: "var(--cat-imp-bg)",
+                  color: "var(--cat-imp-text)",
+                }}
+              >
+                <ShieldCheck size={13} strokeWidth={2.2} aria-hidden="true" />
+                <span>Open Review Shield Preview</span>
+              </Link>
+            </div>
+            <input
+              id="clinic-review-url"
+              type="url"
+              inputMode="url"
+              maxLength={STORE_LIMITS.reviewUrl}
+              value={profile.googleReviewUrl}
+              onChange={(event) =>
+                updateProfile({ googleReviewUrl: event.target.value })
+              }
+              placeholder="https://g.page/r/…/review"
+              className="spatial-focus min-h-11 rounded-[14px] px-3.5 font-mono text-[13px]"
+              style={inputStyle}
+            />
+            <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-tertiary)" }}>
+              Opens in a new tab from the 4–5 star branch of /review. Leave empty to
+              show a &ldquo;call reception&rdquo; fallback instead.
+            </p>
           </div>
         </div>
       </section>

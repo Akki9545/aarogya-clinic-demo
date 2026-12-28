@@ -136,6 +136,32 @@ export function buildSafeWhatsAppHref(
 }
 
 /**
+ * Validates that a stored URL string is a plain `http:` or `https:` URL with no
+ * embedded credentials, safe to open in a new tab or embed in a vCard NOTE.
+ * Returns false for `javascript:`, `data:`, empty, or malformed input.
+ */
+export function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username || parsed.password) return false;
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Strips HTML tag patterns, ASCII control characters, and repeated spaces from
+ * private feedback messages before persistence, keeping stored text XSS-free
+ * and single-paragraph readable.
+ */
+export function sanitizeMessageText(value: string, maxLength: number): string {
+  const withoutTags = stripControlChars(value).replace(/<[^>]*>/g, " ");
+  const collapsed = withoutTags.replace(/ {2,}/g, " ");
+  return sanitizeStoredText(collapsed, maxLength);
+}
+
+/**
  * Truncate text safely by Unicode code points so its UTF-8 encoding does not
  * exceed `maxBytes` (prevents surrogate splitting and QR payload overflows).
  */

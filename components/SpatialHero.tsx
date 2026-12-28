@@ -10,6 +10,7 @@ import {
   Clock,
   Crosshair,
   Languages,
+  MapPin,
   MessageCircle,
   ScanLine,
   ShieldCheck,
@@ -27,7 +28,9 @@ import {
   TactileGauge,
 } from "@/components/MotionPrimitives";
 import { useTheme } from "@/components/ThemeProvider";
+import { SaveClinicContactButton } from "@/components/SaveClinicContactButton";
 import { TreatmentArtwork } from "@/components/TreatmentArtwork";
+import { STUDIO_LOCATION } from "@/lib/booking";
 import {
   deriveDoctorInitials,
   getQueueTone,
@@ -771,6 +774,31 @@ export function SpatialHero({
               >
                 {profile.timings}
               </p>
+            </div>
+
+            {/* Doctor Credibility Card Action Row: 1-tap vCard save + map link */}
+            <div className="mt-3 flex items-center gap-2">
+              <SaveClinicContactButton className="w-full sm:flex-1" />
+              <motion.a
+                href={
+                  profile.googleMapsUrl || STUDIO_LOCATION.mapsHref
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                whileTap={reduced ? undefined : { scale: 0.97 }}
+                transition={SPRING.pop}
+                className="spatial-focus inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-[13px] font-semibold"
+                style={{
+                  backgroundColor: "var(--surface-inset-bg)",
+                  borderTop: "1px solid var(--surface-hairline)",
+                  boxShadow: "var(--surface-inset-shadow)",
+                  color: "var(--accent-primary)",
+                }}
+                aria-label="Open Google Maps directions"
+              >
+                <MapPin size={15} strokeWidth={2.1} aria-hidden="true" />
+                <span>Map</span>
+              </motion.a>
             </div>
           </article>
 

@@ -33,6 +33,7 @@ import {
   TactileStepper,
   type MorphStatus,
 } from "@/components/MotionPrimitives";
+import { SaveClinicContactButton } from "@/components/SaveClinicContactButton";
 import { useTheme } from "@/components/ThemeProvider";
 import {
   BOOKING_TREATMENTS,
@@ -1214,6 +1215,25 @@ export function BookingLocationDock({
                     </motion.div>
                   ) : null}
                 </AnimatePresence>
+
+                {/* 1-Tap Save Clinic Contact shown right after a booking submit */}
+                {submitState === "success" ? (
+                  <motion.div
+                    key="save-contact-after-booking"
+                    initial={reduced ? false : { opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={reduced ? INSTANT : { duration: 0.16, ease: EASE }}
+                    className="flex flex-col gap-1.5"
+                  >
+                    <span
+                      className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em]"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      Save the clinic number before you go
+                    </span>
+                    <SaveClinicContactButton className="w-full" />
+                  </motion.div>
+                ) : null}
               </div>
             </div>
           </div>
@@ -1352,14 +1372,14 @@ export function BookingLocationDock({
               </div>
             </div>
 
-            <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:flex-wrap">
+            <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
               <motion.a
-                href={STUDIO_LOCATION.mapsHref}
+                href={profile.googleMapsUrl || STUDIO_LOCATION.mapsHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 whileTap={reduced ? undefined : { scale: 0.97 }}
                 transition={SPRING.pop}
-                className="cta-primary spatial-focus inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold"
+                className="cta-primary spatial-focus inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold sm:w-auto"
               >
                 <ExternalLink size={16} strokeWidth={2} aria-hidden="true" />
                 <span>Open in Google Maps</span>
@@ -1369,7 +1389,7 @@ export function BookingLocationDock({
                 href={phoneHref}
                 whileTap={reduced ? undefined : { scale: 0.97 }}
                 transition={SPRING.pop}
-                className="glass-3 spatial-focus inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 font-mono text-xs font-semibold tabular-nums sm:text-[13px]"
+                className="glass-3 spatial-focus inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-5 font-mono text-xs font-semibold tabular-nums sm:w-auto sm:text-[13px]"
                 style={{ color: "var(--text-primary)" }}
               >
                 <Phone
@@ -1380,6 +1400,8 @@ export function BookingLocationDock({
                 />
                 <span>{profile.phoneDisplay}</span>
               </motion.a>
+
+              <SaveClinicContactButton className="w-full sm:w-auto" />
             </div>
           </div>
 

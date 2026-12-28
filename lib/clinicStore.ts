@@ -26,6 +26,7 @@ import { DOCTOR_CREDENTIALS } from "@/lib/treatments";
 import {
   buildSafeTelHref,
   isDangerousKey,
+  isSafeHttpUrl,
   normalizeWhatsAppDigits,
   sanitizeInlineText,
   sanitizePhoneDigits,
@@ -76,6 +77,10 @@ export const STORE_LIMITS = {
   dateLabel: 40,
   notes: 300,
   createdAt: 40,
+  mapsUrl: 400,
+  reviewUrl: 500,
+  feedbackMessage: 600,
+  maxPrivateFeedbacks: 100,
 } as const;
 
 /** Discrete slot availability options managed from /admin. */
@@ -219,6 +224,39 @@ export interface ClinicProfile {
   sundayNote: string;
   /** Optional announcement text shown as a banner on the main site. */
   noticeBanner: string;
+  /** Google Maps directions link (empty until the clinic configures one). */
+  googleMapsUrl: string;
+  /** Google Business Profile "write a review" link powering the Review Shield. */
+  googleReviewUrl: string;
+}
+
+/** Star rating buckets collected by the Smart Google Review Shield. */
+export type FeedbackRating = 1 | 2 | 3;
+
+/** Private feedback entry routed to the /admin inbox instead of Google. */
+export interface PrivateFeedback {
+  /** Stable unique identifier. */
+  id: string;
+  /** Patient name as typed on the /review shield form. */
+  patientName: string;
+  /** Optional patient phone number (digits kept, may be empty). */
+  phone: string;
+  /** Star rating that triggered the private route (1, 2, or 3). */
+  rating: FeedbackRating;
+  /** Sanitized feedback message (HTML/XSS-stripped, max 600 chars). */
+  message: string;
+  /** ISO timestamp of submission. */
+  createdAt: string;
+  /** Inbox workflow status. */
+  status: "unread" | "resolved";
+}
+
+/** Input payload for creating a new private feedback entry from /review. */
+export interface NewPrivateFeedbackInput {
+  patientName: string;
+  phone: string;
+  rating: FeedbackRating;
+  message: string;
 }
 
 /** Configurable appointment window stored in the shared clinic store. */
@@ -319,6 +357,8 @@ export interface ClinicStoreState {
   procedures: ClinicProcedure[];
   /** Active appointments queue (seeded + live bookings + walk-ins). */
   appointments: AppointmentRecord[];
+  /** Private 1–3 star Review Shield feedback inbox entries. */
+  privateFeedbacks: PrivateFeedback[];
 }
 
 /** Input payload for adding a new appointment from #book or /admin. */
@@ -363,6 +403,10 @@ const VALID_CATEGORIES = new Set<Exclude<RateCategory, "all">>([
   "restorative",
   "implants",
 ]);
+
+/** Default Google Maps directions link for the Aarogya Dharampeth studio. */
+const DEFAULT_GOOGLE_MAPS_URL =
+  "https://www.google.com/maps/search/?api=1&query=Plot+14+Shankar+Nagar+Square+Dharampeth+Nagpur+440010";
 
 /** Deterministic seed timestamp so SSR and client snapshots match identically. */
 const SEED_UPDATED_AT = "2026-12-28T04:00:00.000Z";
@@ -431,6 +475,30 @@ const SEED_APPOINTMENTS: readonly AppointmentRecord[] = [
   },
 ] as const;
 
+/** Seeded private Review Shield feedback showcasing realistic Nagpur patients. */
+const SEED_PRIVATE_FEEDBACKS: readonly PrivateFeedback[] = [
+  {
+    id: "fb-seed-001",
+    patientName: "Kavita Bhagat",
+    phone: "+91 98451 22087",
+    rating: 2,
+    message:
+      "My evening RCT appointment was delayed about 40 minutes because the doctor was in a procedure. The treatment itself was painless, but please share slot timings more accurately for Ramdaspeth patients travelling at night.",
+    createdAt: "2026-12-27T10:15:00.000Z",
+    status: "unread",
+  },
+  {
+    id: "fb-seed-002",
+    patientName: "Sunil Wankhede",
+    phone: "+91 99700 41352",
+    rating: 3,
+    message:
+      "Good clinic overall, the 3D CBCT report was explained well. However the parking beside Plot 14 was full on Saturday evening. Awaiting my implant quote via WhatsApp.",
+    createdAt: "2026-12-26T09:05:00.000Z",
+    status: "resolved",
+  },
+] as const;
+
 /** Default clinic store snapshot used for SSR and Reset Demo Data. */
 export const DEFAULT_CLINIC_STORE: ClinicStoreState = {
   schemaVersion: CLINIC_STORE_VERSION,
@@ -456,6 +524,8 @@ export const DEFAULT_CLINIC_STORE: ClinicStoreState = {
     timings: STUDIO_LOCATION.timings,
     sundayNote: STUDIO_LOCATION.sundayNote,
     noticeBanner: "",
+    googleMapsUrl: DEFAULT_GOOGLE_MAPS_URL,
+    googleReviewUrl: "https://g.page/r/aarogya-dental-implant-studio-dharampeth-nagpur/review",
   },
   slots: BOOKING_TIME_SLOTS.map((slot) => ({
     id: slot.id,
@@ -486,6 +556,7 @@ export const DEFAULT_CLINIC_STORE: ClinicStoreState = {
     visible: true,
   })),
   appointments: SEED_APPOINTMENTS.map((apt) => ({ ...apt })),
+  privateFeedbacks: SEED_PRIVATE_FEEDBACKS.map((fb) => ({ ...fb })),
 };
 
 /** Returns a fresh deep clone of the default demo clinic store. */
@@ -509,6 +580,9 @@ export function cloneDefaultClinicStore(
       note: { ...proc.note },
     })),
     appointments: DEFAULT_CLINIC_STORE.appointments.map((apt) => ({ ...apt })),
+    privateFeedbacks: DEFAULT_CLINIC_STORE.privateFeedbacks.map(
+      (fb) => ({ ...fb }),
+    ),
   };
 }
 
@@ -822,6 +896,25 @@ export function applyQueueSchedulePatch(
   };
 }
 
+/**
+ * Read a sanitized http(s) URL field from a patch object. Only well-formed
+ * `http:`/`https:` URLs are accepted; an explicitly cleared empty string is also
+ * honored, while any other value keeps the previous profile entry.
+ */
+function safeUrlPatch(
+  raw: unknown,
+  key: "googleMapsUrl" | "googleReviewUrl",
+  prev: ClinicProfile,
+  maxLength: number,
+): string {
+  if (typeof raw !== "string") return prev[key];
+  const cleaned = sanitizeInlineText(raw, maxLength);
+  if (cleaned === "" || isSafeHttpUrl(cleaned)) {
+    return cleaned;
+  }
+  return prev[key];
+}
+
 /** Merge a partial profile update using explicit field allowlisting and length bounds. */
 export function applyProfilePatch(
   prev: ClinicProfile,
@@ -857,6 +950,18 @@ export function applyProfilePatch(
     timings: pickInline("timings", STORE_LIMITS.timings),
     sundayNote: pickInline("sundayNote", STORE_LIMITS.sundayNote),
     noticeBanner: pickInline("noticeBanner", STORE_LIMITS.noticeBanner),
+    googleMapsUrl: safeUrlPatch(
+      getOwn(patch, "googleMapsUrl"),
+      "googleMapsUrl",
+      prev,
+      STORE_LIMITS.mapsUrl,
+    ),
+    googleReviewUrl: safeUrlPatch(
+      getOwn(patch, "googleReviewUrl"),
+      "googleReviewUrl",
+      prev,
+      STORE_LIMITS.reviewUrl,
+    ),
   };
 }
 
@@ -1094,7 +1199,91 @@ function normalizeProfile(value: unknown): ClinicProfile {
       def.noticeBanner,
       STORE_LIMITS.noticeBanner,
     ),
+    googleMapsUrl: safeStoredHttpUrl(
+      getOwn(value, "googleMapsUrl"),
+      def.googleMapsUrl,
+      STORE_LIMITS.mapsUrl,
+    ),
+    googleReviewUrl: safeStoredHttpUrl(
+      getOwn(value, "googleReviewUrl"),
+      def.googleReviewUrl,
+      STORE_LIMITS.reviewUrl,
+    ),
   };
+}
+
+/**
+ * Hydrate a stored http(s) URL field safely: only well-formed URLs survive,
+ * any other input (including prototype-pollution keys or script payloads)
+ * falls back to the default. Empty strings are honored as cleared values.
+ */
+function safeStoredHttpUrl(
+  value: unknown,
+  fallback: string,
+  maxLength: number,
+): string {
+  if (typeof value !== "string") return fallback;
+  const cleaned = sanitizeStoredText(value, maxLength);
+  if (cleaned === "") return "";
+  if (!isSafeHttpUrl(cleaned)) return fallback;
+  return cleaned;
+}
+
+/** Normalize the private 1–3 star Review Shield feedback inbox array. */
+function normalizePrivateFeedbacks(value: unknown): PrivateFeedback[] {
+  if (!Array.isArray(value)) {
+    return DEFAULT_CLINIC_STORE.privateFeedbacks.map((fb) => ({ ...fb }));
+  }
+
+  const parsed: PrivateFeedback[] = [];
+  const seenIds = new Set<string>();
+  for (const item of value) {
+    if (parsed.length >= STORE_LIMITS.maxPrivateFeedbacks) break;
+    if (!isRecord(item)) continue;
+
+    const id = toSafeOptionalStoredString(
+      getOwn(item, "id"),
+      "",
+      STORE_LIMITS.id,
+    );
+    const patientName = toSafeOptionalStoredString(
+      getOwn(item, "patientName"),
+      "",
+      STORE_LIMITS.patientName,
+    );
+    if (!id || !patientName || seenIds.has(id)) continue;
+
+    const ratingRaw = getOwn(item, "rating");
+    const rating: FeedbackRating =
+      ratingRaw === 1 || ratingRaw === 2 || ratingRaw === 3
+        ? ratingRaw
+        : 3;
+    const messageRaw = toSafeOptionalStoredString(
+      getOwn(item, "message"),
+      "",
+      STORE_LIMITS.feedbackMessage,
+    );
+    const statusRaw = getOwn(item, "status");
+    const status: PrivateFeedback["status"] =
+      statusRaw === "resolved" ? "resolved" : "unread";
+
+    seenIds.add(id);
+    parsed.push({
+      id,
+      patientName,
+      phone: toSafeOptionalStoredString(
+        getOwn(item, "phone"),
+        "",
+        STORE_LIMITS.patientPhone,
+      ),
+      rating,
+      message: messageRaw,
+      createdAt: toSafeTimestamp(getOwn(item, "createdAt"), SEED_UPDATED_AT),
+      status,
+    });
+  }
+
+  return parsed;
 }
 
 function normalizeSlots(value: unknown): ClinicTimeSlot[] {
@@ -1320,6 +1509,8 @@ export function normalizeClinicStore(raw: unknown): ClinicStoreState | null {
     slots: normalizeSlots(slotsRaw),
     procedures: normalizeProcedures(proceduresRaw),
     appointments: normalizeAppointments(appointmentsRaw),
+    // Older persisted snapshots without the key merge safely into the seed.
+    privateFeedbacks: normalizePrivateFeedbacks(getOwn(raw, "privateFeedbacks")),
   };
 }
 

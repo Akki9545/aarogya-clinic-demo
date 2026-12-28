@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   FileCheck2,
   Languages,
+  LayoutGrid,
   Phone,
   Printer,
   QrCode,
@@ -27,15 +28,9 @@ import { BrandMark } from "@/components/BrandMark";
 import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { GridRipple, SkeletonSweep } from "@/components/MotionPrimitives";
 import { useTheme } from "@/components/ThemeProvider";
-import { BOOKING_WHATSAPP_NUMBER } from "@/lib/booking";
 import { type ClinicProcedure } from "@/lib/clinicStore";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
 import { buildQrMatrix, qrMatrixToSvgPath } from "@/lib/qr";
-import {
-  normalizeWhatsAppDigits,
-  sanitizeStoredText,
-  truncateToUtf8Bytes,
-} from "@/lib/security";
 import {
   COMPLIANCE_META,
   CONSULTATION_FEE_LABEL,
@@ -108,6 +103,59 @@ const STANDEE_TOKEN_SCOPE = {
   "--text-primary": "#0F172A",
 } as CSSProperties;
 
+type StandeeTab = "standee" | "stickers";
+
+/** Number of compact sticker labels on the A4 prescription-pad sheet (3 x 6). */
+const STICKER_SHEET_COUNT = 18;
+
+/** Precompute a compact SVG path + module size for a printable QR payload. */
+function buildQrSpec(payload: string): { size: number; path: string } {
+  const matrix = buildQrMatrix(payload);
+  return { size: matrix.length, path: qrMatrixToSvgPath(matrix) };
+}
+
+/** White-quiet-zone framed QR used inside print surfaces (print-optimized). */
+function PrintableQrSvg({
+  spec,
+  label,
+  className,
+}: {
+  spec: { size: number; path: string } | null;
+  label: string;
+  className: string;
+}) {
+  if (!spec) {
+    return (
+      <div
+        className={className}
+        aria-hidden="true"
+        style={{ borderRadius: 8, backgroundColor: "#F1F5F9" }}
+      />
+    );
+  }
+  const viewBox = `-${QR_QUIET_ZONE} -${QR_QUIET_ZONE} ${
+    spec.size + QR_QUIET_ZONE * 2
+  } ${spec.size + QR_QUIET_ZONE * 2}`;
+  return (
+    <svg
+      viewBox={viewBox}
+      role="img"
+      aria-label={label}
+      className={className}
+      shapeRendering="crispEdges"
+    >
+      <rect
+        x={-QR_QUIET_ZONE}
+        y={-QR_QUIET_ZONE}
+        width={spec.size + QR_QUIET_ZONE * 2}
+        height={spec.size + QR_QUIET_ZONE * 2}
+        fill="#FFFFFF"
+      />
+      <path d={spec.path} fill="#0F172A" />
+    </svg>
+  );
+}
+
 /**
  * Step 5 Tri-Lingual Maharashtra Clinical Transparency Rate Card and
  * Printable Reception QR Standee Modal. Showcases SkeletonSweep on language
@@ -132,6 +180,7 @@ export function ComplianceRateCard({
   const [isSwitchingLanguage, setIsSwitchingLanguage] = useState<boolean>(false);
   const [isStandeeOpen, setIsStandeeOpen] = useState<boolean>(false);
   const [standeeSession, setStandeeSession] = useState<number>(0);
+  const [standeeTab, setStandeeTab] = useState<StandeeTab>("standee");
 
   const switchTimerRef = useRef<number | null>(null);
   const standeeTriggerRef = useRef<HTMLButtonElement>(null);
@@ -191,41 +240,37 @@ export function ComplianceRateCard({
     return visibleProcedures.filter((item) => item.category === category);
   }, [category, visibleProcedures]);
 
-  const standeeQrPayload = useMemo(() => {
-    const maxQrBytes = 106;
-    const encoder = new TextEncoder();
-    const cleanDigits =
-      normalizeWhatsAppDigits(profile.whatsappNumber) || BOOKING_WHATSAPP_NUMBER;
-    const baseUrl = `https://wa.me/${cleanDigits}`;
-    const safeName = sanitizeStoredText(profile.clinicName, 40) || "Clinic";
-    const fullCandidate = `${baseUrl}?text=${encodeURIComponent(
-      `Hello ${safeName}, please share the rate list`,
-    )}`;
-    if (encoder.encode(fullCandidate).length <= maxQrBytes) {
-      return fullCandidate;
+  /**
+   * SSR-safe origin: the QR payloads point at this very site, so we must read
+   * `window.location.origin` only after mount (never at prerender time).
+   * Before hydration falls back to the public demo origin.
+   */
+  const qrOrigin = useMemo(() => {
+    if (isMounted && typeof window !== "undefined") {
+      return window.location.origin;
     }
-    const shortCandidate = `${baseUrl}?text=${encodeURIComponent(
-      `Hello ${truncateToUtf8Bytes(safeName, 16)}, share rate list`,
-    )}`;
-    if (encoder.encode(shortCandidate).length <= maxQrBytes) {
-      return shortCandidate;
-    }
-    const genericCandidate = `${baseUrl}?text=${encodeURIComponent(
-      "Please share the rate list",
-    )}`;
-    if (encoder.encode(genericCandidate).length <= maxQrBytes) {
-      return genericCandidate;
-    }
-    return baseUrl;
-  }, [profile.whatsappNumber, profile.clinicName]);
+    return "https://aarogya-dental-demo.in";
+  }, [isMounted]);
 
-  const qrSpec = useMemo(() => {
-    const matrix = buildQrMatrix(standeeQrPayload);
-    return {
-      size: matrix.length,
-      path: qrMatrixToSvgPath(matrix),
-    };
-  }, [standeeQrPayload]);
+  /** Standee tab: dual-QR payloads (rate-card landing + private review shield). */
+  const ratesQrPayload = useMemo(() => `${qrOrigin}/#rates`, [qrOrigin]);
+  const reviewQrPayload = useMemo(() => `${qrOrigin}/review`, [qrOrigin]);
+
+  /** Sticker sheet: every label links to the post-visit care guide. */
+  const careQrPayload = useMemo(() => `${qrOrigin}/care`, [qrOrigin]);
+
+  const ratesQrSpec = useMemo(
+    () => (isMounted ? buildQrSpec(ratesQrPayload) : null),
+    [isMounted, ratesQrPayload],
+  );
+  const reviewQrSpec = useMemo(
+    () => (isMounted ? buildQrSpec(reviewQrPayload) : null),
+    [isMounted, reviewQrPayload],
+  );
+  const careQrSpec = useMemo(
+    () => (isMounted ? buildQrSpec(careQrPayload) : null),
+    [isMounted, careQrPayload],
+  );
 
   useEffect(() => {
     return () => {
@@ -265,8 +310,18 @@ export function ComplianceRateCard({
       window.removeEventListener("keydown", handleKeyDown);
       document.body.style.overflow = prevOverflow;
       document.documentElement.removeAttribute("data-standee-open");
+      document.documentElement.removeAttribute("data-standee-tab");
     };
   }, [isStandeeOpen]);
+
+  /** Mirror the active print tab onto <html> so print CSS picks the @page. */
+  useEffect(() => {
+    if (!isStandeeOpen) return;
+    document.documentElement.setAttribute(
+      "data-standee-tab",
+      standeeTab,
+    );
+  }, [isStandeeOpen, standeeTab]);
 
   const handleLanguageChange = useCallback(
     (next: RateLanguage) => {
@@ -1009,14 +1064,18 @@ export function ComplianceRateCard({
                           className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em]"
                           style={{ color: "var(--accent-primary)" }}
                         >
-                          A5 Print Preview
+                          {standeeTab === "standee"
+                            ? "A5 Print Preview"
+                            : "A4 Print Preview"}
                         </p>
                         <h3
                           id="standee-modal-title"
                           className="truncate text-[15px] font-semibold tracking-[-0.015em]"
                           style={{ color: "var(--text-primary)" }}
                         >
-                          Reception QR Standee
+                          {standeeTab === "standee"
+                            ? "Reception QR Standee"
+                            : "Prescription Pad QR Stickers"}
                         </h3>
                       </div>
 
@@ -1036,55 +1095,132 @@ export function ComplianceRateCard({
                       </button>
                     </div>
 
-                    {/* Museum-Grade A5 Tabletop Acrylic Standee Card */}
-                    <motion.div
-                      id="qr-standee-print-area"
-                      initial={reduced ? false : { opacity: 0, scale: 0.94 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={
-                        reduced
-                          ? INSTANT
-                          : { ...SPRING.entrance, delay: 0.08 }
-                      }
-                      style={STANDEE_TOKEN_SCOPE}
-                      className="relative z-10 mx-auto flex w-full max-w-[360px] flex-col items-center overflow-hidden rounded-[20px] border border-slate-200 bg-white px-5 pb-5 pt-0 text-center text-slate-900 shadow-[0_20px_50px_rgba(2,6,23,0.45),inset_0_1px_0_rgba(255,255,255,0.9)]"
+                    {/* 2-Tab Print Surface Switcher */}
+                    <div
+                      role="tablist"
+                      aria-label="Select printable surface"
+                      className="standee-no-print relative z-10 grid grid-cols-2 gap-1 rounded-2xl p-1"
+                      style={{
+                        backgroundColor: "var(--pill-track-bg)",
+                        borderTop: "1px solid var(--pill-track-spec)",
+                        boxShadow: "var(--surface-inset-shadow)",
+                      }}
                     >
-                      {/* Top clinical accent band */}
-                      <div
-                        className="mb-4 h-1.5 w-[calc(100%+2.5rem)] bg-teal-700"
-                        aria-hidden="true"
-                      />
+                      {(
+                        [
+                          {
+                            id: "standee",
+                            label: "Tabletop Standee",
+                            Icon: QrCode,
+                          },
+                          {
+                            id: "stickers",
+                            label: "A4 Sticker Sheet",
+                            Icon: LayoutGrid,
+                          },
+                        ] as const
+                      ).map(({ id, label, Icon }) => {
+                        const isActive = standeeTab === id;
+                        return (
+                          <motion.button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() => setStandeeTab(id)}
+                            whileTap={reduced ? undefined : { scale: 0.97 }}
+                            transition={SPRING.pop}
+                            className={`spatial-focus relative flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[12px] font-semibold ${scriptClass}`}
+                          >
+                            {isActive ? (
+                              <motion.span
+                                layoutId="standee-tab-active"
+                                transition={reduced ? INSTANT : SPRING.entrance}
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-0 rounded-xl"
+                                style={{
+                                  background: "var(--grad-brand)",
+                                  boxShadow: "0 8px 20px -8px rgba(14, 165, 233, 0.5)",
+                                }}
+                              />
+                            ) : null}
+                            <Icon
+                              size={15}
+                              strokeWidth={2}
+                              aria-hidden="true"
+                              className="relative z-10 shrink-0"
+                              style={{
+                                color: isActive ? "#FFFFFF" : "var(--text-secondary)",
+                              }}
+                            />
+                            <span
+                              className="relative z-10 whitespace-nowrap"
+                              style={{
+                                color: isActive ? "#FFFFFF" : "var(--text-secondary)",
+                              }}
+                            >
+                              {label}
+                            </span>
+                          </motion.button>
+                        );
+                      })}
+                    </div>
 
-                      <div className="mb-2 flex items-center justify-center">
-                        <BrandMark className="h-10 w-10" />
-                      </div>
+                    {/* Standee surface (A5) — dual QR: rates + review shield */}
+                    {standeeTab === "standee" ? (
+                      <motion.div
+                        id="qr-standee-print-area"
+                        key={standeeSession}
+                        initial={reduced ? false : { opacity: 0, scale: 0.94 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        transition={
+                          reduced
+                            ? INSTANT
+                            : { ...SPRING.entrance, delay: 0.08 }
+                        }
+                        style={STANDEE_TOKEN_SCOPE}
+                        className="relative z-10 mx-auto flex w-full max-w-[360px] flex-col items-center overflow-hidden rounded-[20px] border border-slate-200 bg-white px-5 pb-5 pt-0 text-center text-slate-900 shadow-[0_20px_50px_rgba(2,6,23,0.45),inset_0_1px_0_rgba(255,255,255,0.9)]"
+                      >
+                        {/* Top clinical accent band */}
+                        <div
+                          className="mb-4 h-1.5 w-[calc(100%+2.5rem)] bg-teal-700"
+                          aria-hidden="true"
+                        />
 
-                      <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-teal-700">
-                        {COMPLIANCE_META.standeeEyebrow}
-                      </p>
+                        <div className="mb-2 flex items-center justify-center">
+                          <BrandMark className="h-10 w-10" />
+                        </div>
 
-                      <p className="mt-2 text-[15px] font-bold leading-snug tracking-[-0.02em] text-slate-900">
-                        {profile.clinicFullName} — {profile.locationShort}
-                      </p>
+                        <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-teal-700">
+                          {COMPLIANCE_META.standeeEyebrow}
+                        </p>
 
-                      {/* Framed Inline SVG QR Code */}
-                      <div className="relative mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-3 shadow-inner">
-                        <svg
-                          viewBox={`-${QR_QUIET_ZONE} -${QR_QUIET_ZONE} ${qrSpec.size + QR_QUIET_ZONE * 2} ${qrSpec.size + QR_QUIET_ZONE * 2}`}
-                          role="img"
-                          aria-label={`QR code linking to ${profile.clinicName} WhatsApp tri-lingual rate list`}
-                          className="h-[148px] w-[148px] rounded-lg bg-white sm:h-[164px] sm:w-[164px]"
-                          shapeRendering="crispEdges"
-                        >
-                          <rect
-                            x={-QR_QUIET_ZONE}
-                            y={-QR_QUIET_ZONE}
-                            width={qrSpec.size + QR_QUIET_ZONE * 2}
-                            height={qrSpec.size + QR_QUIET_ZONE * 2}
-                            fill="#FFFFFF"
+                        <p className="mt-2 text-[15px] font-bold leading-snug tracking-[-0.02em] text-slate-900">
+                          {profile.clinicFullName} — {profile.locationShort}
+                        </p>
+
+                      {/* Dual-QR Scan Grid (Rate Card + Review Shield) */}
+                      <div className="mt-4 flex w-full items-stretch justify-center gap-3">
+                        <div className="flex flex-1 flex-col items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-2.5 shadow-inner">
+                          <PrintableQrSvg
+                            spec={ratesQrSpec}
+                            label={`QR code opening the ${profile.clinicName} 3-language rate card and slot booking page`}
+                            className="h-[112px] w-[112px] rounded-lg bg-white"
                           />
-                          <path d={qrSpec.path} fill="#0F172A" />
-                        </svg>
+                          <span className="px-1 text-center text-[9px] font-bold uppercase tracking-[0.06em] text-slate-600">
+                            3-Language Rate Card &amp; Slot Booking
+                          </span>
+                        </div>
+                        <div className="flex flex-1 flex-col items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-2.5 shadow-inner">
+                          <PrintableQrSvg
+                            spec={reviewQrSpec}
+                            label={`QR code opening the private ${profile.clinicName} review shield`}
+                            className="h-[112px] w-[112px] rounded-lg bg-white"
+                          />
+                          <span className="px-1 text-center text-[9px] font-bold uppercase tracking-[0.06em] text-slate-600">
+                            Share Your Visit Experience
+                          </span>
+                        </div>
                       </div>
 
                       {/* Tri-lingual Scan Instruction */}
@@ -1155,7 +1291,72 @@ export function ComplianceRateCard({
                         <span>{profile.timings}</span>
                         <span>{profile.address}</span>
                       </div>
-                    </motion.div>
+                      </motion.div>
+                    ) : (
+                      /* A4 Prescription-Pad QR Sticker Sheet (3 x 6 grid) */
+                      <motion.div
+                        id="qr-sticker-sheet-print-area"
+                        key={`stickers-${standeeSession}`}
+                        initial={reduced ? false : { opacity: 0, scale: 0.96 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        transition={
+                          reduced
+                            ? INSTANT
+                            : { ...SPRING.entrance, delay: 0.08 }
+                        }
+                        style={STANDEE_TOKEN_SCOPE}
+                        className="relative z-10 mx-auto flex w-full max-w-[560px] flex-col items-center overflow-hidden rounded-[20px] border border-slate-200 bg-white px-4 pb-4 pt-3 text-slate-900 shadow-[0_20px_50px_rgba(2,6,23,0.45),inset_0_1px_0_rgba(255,255,255,0.9)]"
+                      >
+                        <div
+                          className="mb-3 h-1.5 w-[calc(100%+2rem)] bg-teal-700"
+                          aria-hidden="true"
+                        />
+
+                        <div className="mb-2 flex items-center justify-center gap-2">
+                          <BrandMark className="h-7 w-7" />
+                          <div className="min-w-0 text-left">
+                            <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-teal-700">
+                              Prescription Pad QR Stickers
+                            </p>
+                            <p className="truncate text-[13px] font-bold tracking-[-0.01em] text-slate-900">
+                              {profile.clinicFullName}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid w-full grid-cols-3 gap-1.5">
+                          {Array.from(
+                            { length: STICKER_SHEET_COUNT },
+                            (_, index) => index,
+                          ).map((index) => (
+                            <div
+                              key={index}
+                              className="sticker-label flex flex-col items-center gap-1 rounded-lg border border-slate-300 bg-white px-1.5 py-2 text-center"
+                            >
+                              <PrintableQrSvg
+                                spec={careQrSpec}
+                                label={`QR code opening the ${profile.clinicName} post-visit care guide`}
+                                className="h-[64px] w-[64px] rounded bg-white"
+                              />
+                              <span className="w-full truncate px-0.5 text-[8px] font-bold text-slate-900">
+                                {profile.clinicName}
+                              </span>
+                              <span className="text-[8px] font-bold uppercase tracking-[0.04em] text-slate-800">
+                                Scan for Care Guide &amp; Next Slot
+                              </span>
+                              <span className="text-[8px] font-medium tabular-nums text-slate-500">
+                                {profile.phoneDisplay}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <p className="mt-2.5 w-full text-center text-[8px] font-medium text-slate-500">
+                          {profile.doctorName} · {profile.registrationNumber} ·
+                          {profile.address}
+                        </p>
+                      </motion.div>
+                    )}
 
                     {/* Modal Footer Actions */}
                     <div className="standee-no-print relative z-10 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
@@ -1181,7 +1382,11 @@ export function ComplianceRateCard({
                         className="cta-primary spatial-focus inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-semibold"
                       >
                         <Printer size={16} strokeWidth={2} aria-hidden="true" />
-                        <span>Print A5 Standee</span>
+                        <span>
+                          {standeeTab === "standee"
+                            ? "Print A5 Standee"
+                            : "Print A4 Sheet / Save PDF"}
+                        </span>
                       </motion.button>
                     </div>
                   </motion.div>

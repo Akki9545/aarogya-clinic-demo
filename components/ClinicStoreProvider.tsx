@@ -33,14 +33,17 @@ import {
   type ClinicProfile,
   type ClinicStoreAdapter,
   type ClinicStoreState,
+  type FeedbackRating,
   type LiveQueueState,
   type NewAppointmentInput,
+  type NewPrivateFeedbackInput,
   type NewProcedureInput,
+  type PrivateFeedback,
   type QueuePresetId,
   type QueueScheduleSettings,
   type SlotAvailability,
 } from "@/lib/clinicStore";
-import { sanitizeStoredText } from "@/lib/security";
+import { sanitizeMessageText, sanitizeStoredText } from "@/lib/security";
 
 /** Public actions and live state exposed by `useClinicStore()`. */
 export interface ClinicStoreContextValue {
@@ -60,6 +63,10 @@ export interface ClinicStoreContextValue {
   compliance: ClinicComplianceSettings;
   /** Convenience slice for IST OPD auto-schedule settings. */
   queueSchedule: QueueScheduleSettings;
+  /** Convenience slice for the private 1–3 star Review Shield inbox. */
+  privateFeedbacks: PrivateFeedback[];
+  /** Unread count badge for the Review Shield inbox. */
+  unreadFeedbackCount: number;
   /** Update live queue fields (clamps waiting count and wait minutes safely). */
   updateLiveQueue: (patch: Partial<LiveQueueState>) => void;
   /** Apply a one-tap Free/Normal/Busy queue preset atomically. */
@@ -89,6 +96,12 @@ export interface ClinicStoreContextValue {
   updateAppointmentStatus: (id: string, status: AppointmentStatus) => void;
   /** Delete an appointment entry by id. */
   deleteAppointment: (id: string) => void;
+  /** Submit a sanitized 1–3 star private feedback entry from /review. */
+  addPrivateFeedback: (input: NewPrivateFeedbackInput) => PrivateFeedback;
+  /** Toggle a private feedback entry between unread and resolved. */
+  toggleFeedbackStatus: (id: string) => void;
+  /** Remove a private feedback entry by id. */
+  deleteFeedback: (id: string) => void;
   /** Restore seeded defaults and sync all open tabs immediately. */
   resetDemoData: () => void;
 }
@@ -429,9 +442,68 @@ export function ClinicStoreProvider({
     }));
   }, []);
 
+  const addPrivateFeedback = useCallback(
+    (input: NewPrivateFeedbackInput): PrivateFeedback => {
+      const rating: FeedbackRating =
+        input.rating === 1 || input.rating === 2 ? input.rating : 3;
+      const record: PrivateFeedback = {
+        id: createStoreId("fb"),
+        patientName:
+          sanitizeStoredText(input.patientName, STORE_LIMITS.patientName) ||
+          "Patient",
+        phone:
+          sanitizeStoredText(input.phone, STORE_LIMITS.patientPhone) || "",
+        rating,
+        message:
+          sanitizeMessageText(input.message, STORE_LIMITS.feedbackMessage) ||
+          "",
+        createdAt: new Date().toISOString(),
+        status: "unread",
+      };
+
+      updateState((prev) => ({
+        ...prev,
+        privateFeedbacks: [
+          record,
+          ...prev.privateFeedbacks,
+        ].slice(0, STORE_LIMITS.maxPrivateFeedbacks),
+      }));
+
+      return record;
+    },
+    [],
+  );
+
+  const toggleFeedbackStatus = useCallback((id: string) => {
+    updateState((prev) => ({
+      ...prev,
+      privateFeedbacks: prev.privateFeedbacks.map((fb) =>
+        fb.id === id
+          ? { ...fb, status: fb.status === "unread" ? "resolved" : "unread" }
+          : fb,
+      ),
+    }));
+  }, []);
+
+  const deleteFeedback = useCallback((id: string) => {
+    updateState((prev) => ({
+      ...prev,
+      privateFeedbacks: prev.privateFeedbacks.filter((fb) => fb.id !== id),
+    }));
+  }, []);
+
   const resetDemoData = useCallback(() => {
     commitState(cloneDefaultClinicStore(new Date().toISOString()));
   }, []);
+
+  const unreadFeedbackCount = useMemo(
+    () =>
+      state.privateFeedbacks.reduce(
+        (count, fb) => (fb.status === "unread" ? count + 1 : count),
+        0,
+      ),
+    [state.privateFeedbacks],
+  );
 
   const value = useMemo<ClinicStoreContextValue>(
     () => ({
@@ -443,6 +515,8 @@ export function ClinicStoreProvider({
       appointments: state.appointments,
       compliance: state.compliance,
       queueSchedule: state.queueSchedule,
+      privateFeedbacks: state.privateFeedbacks,
+      unreadFeedbackCount,
       updateLiveQueue,
       applyQueuePreset,
       updateCompliance,
@@ -456,10 +530,14 @@ export function ClinicStoreProvider({
       addAppointment,
       updateAppointmentStatus,
       deleteAppointment,
+      addPrivateFeedback,
+      toggleFeedbackStatus,
+      deleteFeedback,
       resetDemoData,
     }),
     [
       state,
+      unreadFeedbackCount,
       updateLiveQueue,
       applyQueuePreset,
       updateCompliance,
@@ -473,6 +551,9 @@ export function ClinicStoreProvider({
       addAppointment,
       updateAppointmentStatus,
       deleteAppointment,
+      addPrivateFeedback,
+      toggleFeedbackStatus,
+      deleteFeedback,
       resetDemoData,
     ],
   );

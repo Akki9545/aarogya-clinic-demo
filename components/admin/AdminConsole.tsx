@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowLeft,
   CalendarCheck2,
+  Inbox,
   LayoutDashboard,
   Moon,
   Radio,
@@ -20,10 +21,11 @@ import { useTheme } from "@/components/ThemeProvider";
 import { AdminAppointmentsTab } from "@/components/admin/AdminAppointmentsTab";
 import { AdminOverviewTab } from "@/components/admin/AdminOverviewTab";
 import { AdminRateCardTab } from "@/components/admin/AdminRateCardTab";
+import { AdminReviewInboxTab } from "@/components/admin/AdminReviewInboxTab";
 import { AdminSettingsTab } from "@/components/admin/AdminSettingsTab";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
 
-type AdminTabId = "overview" | "appointments" | "rates" | "settings";
+type AdminTabId = "overview" | "appointments" | "rates" | "review" | "settings";
 
 interface AdminNavItem {
   id: AdminTabId;
@@ -56,6 +58,14 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     icon: ReceiptText,
   },
   {
+    id: "review",
+    label: "Review Shield Inbox",
+    shortLabel: "Reviews",
+    description:
+      "Private 1–3 star feedback from /review: resolve, reopen, and WhatsApp follow-ups.",
+    icon: Inbox,
+  },
+  {
     id: "settings",
     label: "Slots & Clinic Settings",
     shortLabel: "Settings",
@@ -72,7 +82,7 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
  */
 export function AdminConsole() {
   const { isLight, toggleTheme } = useTheme();
-  const { profile, appointments } = useClinicStore();
+  const { profile, appointments, unreadFeedbackCount } = useClinicStore();
   const reduced = useReducedMotion() === true;
   const [activeTab, setActiveTab] = useState<AdminTabId>("overview");
 
@@ -277,11 +287,30 @@ export function AdminConsole() {
                         ? "Rate Card"
                         : item.shortLabel === "Bookings"
                           ? "Appointments"
-                          : item.shortLabel === "Queue"
-                            ? "Live Queue"
-                            : "Slots & Settings"}
+                          : item.shortLabel === "Reviews"
+                            ? "Review Shield"
+                            : item.shortLabel === "Queue"
+                              ? "Live Queue"
+                              : "Slots & Settings"}
                     </span>
                   </span>
+                  {item.id === "review" && unreadFeedbackCount > 0 ? (
+                    <span
+                      className="relative z-10 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-bold tabular-nums"
+                      style={{
+                        backgroundColor: isActive
+                          ? "rgba(255,255,255,0.26)"
+                          : "rgba(245, 158, 11, 0.18)",
+                        color: isActive
+                          ? "#FFFFFF"
+                          : isLight
+                            ? "#B45309"
+                            : "#FBBF24",
+                      }}
+                    >
+                      {unreadFeedbackCount}
+                    </span>
+                  ) : null}
                   {item.id === "appointments" && pendingCount > 0 ? (
                     <span
                       className="relative z-10 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-bold tabular-nums"
@@ -362,6 +391,8 @@ export function AdminConsole() {
                 <AdminAppointmentsTab />
               ) : activeTab === "rates" ? (
                 <AdminRateCardTab />
+              ) : activeTab === "review" ? (
+                <AdminReviewInboxTab />
               ) : (
                 <AdminSettingsTab />
               )}
@@ -375,7 +406,7 @@ export function AdminConsole() {
         aria-label="Mobile admin navigation"
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden"
       >
-        <div className="glass-2 pointer-events-auto grid w-full max-w-[440px] grid-cols-4 rounded-full p-1">
+        <div className="glass-2 pointer-events-auto grid w-full max-w-[440px] grid-cols-5 rounded-full p-1">
           {ADMIN_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -402,12 +433,23 @@ export function AdminConsole() {
                     }}
                   />
                 ) : null}
-                <Icon
-                  size={17}
-                  strokeWidth={isActive ? 2.2 : 1.8}
-                  className="relative z-10 shrink-0"
-                  aria-hidden="true"
-                />
+                <span className="relative z-10 inline-flex shrink-0">
+                  <Icon
+                    size={17}
+                    strokeWidth={isActive ? 2.2 : 1.8}
+                    aria-hidden="true"
+                  />
+                  {item.id === "review" && unreadFeedbackCount > 0 ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-white/70"
+                      style={{
+                        backgroundColor: "#F59E0B",
+                        boxShadow: "0 1px 4px rgba(245,158,11,0.6)",
+                      }}
+                    />
+                  ) : null}
+                </span>
                 <span className="relative z-10 max-w-full truncate text-[10px] font-semibold leading-none">
                   {item.shortLabel}
                 </span>
