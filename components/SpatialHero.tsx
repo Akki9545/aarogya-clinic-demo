@@ -3,6 +3,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
+  ArrowUpRight,
   BadgeCheck,
   CalendarCheck2,
   Check,
@@ -20,6 +21,7 @@ import {
   TrendingUp,
   type LucideIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useClinicStore } from "@/components/ClinicStoreProvider";
 import {
@@ -41,6 +43,7 @@ import {
   RECOVERY_TREND,
   type TreatmentId,
 } from "@/lib/treatments";
+import { getTreatmentSlugById } from "@/lib/treatmentsSeo";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
 
 const TREATMENT_ICONS: Record<TreatmentId, LucideIcon> = {
@@ -566,20 +569,13 @@ export function SpatialHero({
               const textColor = isLight ? tTheme.textLight : tTheme.textDark;
               const tintBg = isLight ? tTheme.tintLight : tTheme.tintDark;
 
+              const detailHref = `/treatments/${getTreatmentSlugById(treatment.id)}`;
+
               return (
-                <motion.button
+                <div
                   key={treatment.id}
-                  id={`treatment-tab-${treatment.id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  aria-controls={`treatment-panel-${treatment.id}`}
-                  tabIndex={isSelected ? 0 : -1}
-                  onClick={() => setSelectedId(treatment.id)}
-                  onKeyDown={(event) => handleTabKeyDown(event, index)}
-                  whileTap={reduced ? undefined : { scale: 0.98 }}
-                  transition={SPRING.pop}
-                  className="spatial-focus relative flex min-h-[108px] min-w-0 cursor-pointer flex-col justify-between rounded-[16px] p-3 text-left transition-transform hover:-translate-y-0.5"
+                  role="none"
+                  className="relative flex min-w-0 flex-col rounded-[16px] transition-transform hover:-translate-y-0.5"
                   style={{
                     backgroundColor: tintBg,
                     boxShadow: "inset 0 1px 0 rgba(255,255,255,0.45)",
@@ -600,60 +596,91 @@ export function SpatialHero({
                     />
                   ) : null}
 
-                  <div className="relative z-10 flex items-start justify-between gap-2">
-                    <span
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-colors"
-                      style={
-                        isSelected
-                          ? {
-                              background: tTheme.solidBg,
-                              color: "#FFFFFF",
-                              boxShadow: tTheme.shadow,
-                            }
-                          : {
-                              backgroundColor: isLight
-                                ? "rgba(255,255,255,0.8)"
-                                : "rgba(255,255,255,0.08)",
-                              color: textColor,
-                            }
-                      }
-                    >
-                      <Icon size={16} strokeWidth={2.1} aria-hidden="true" />
-                    </span>
-                    <span
-                      className="truncate font-mono text-[10px] font-bold tabular-nums"
-                      style={{ color: textColor }}
-                    >
-                      {treatment.procedureTime}
-                    </span>
-                  </div>
+                  <motion.button
+                    id={`treatment-tab-${treatment.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    aria-controls={`treatment-panel-${treatment.id}`}
+                    tabIndex={isSelected ? 0 : -1}
+                    onClick={() => setSelectedId(treatment.id)}
+                    onKeyDown={(event) => handleTabKeyDown(event, index)}
+                    whileTap={reduced ? undefined : { scale: 0.98 }}
+                    transition={SPRING.pop}
+                    className="spatial-focus relative z-10 flex min-h-[104px] min-w-0 flex-1 cursor-pointer flex-col justify-between rounded-t-[16px] p-3 pb-2 text-left"
+                  >
+                    <div className="flex w-full items-start justify-between gap-1.5">
+                      <span
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-colors"
+                        style={
+                          isSelected
+                            ? {
+                                background: tTheme.solidBg,
+                                color: "#FFFFFF",
+                                boxShadow: tTheme.shadow,
+                              }
+                            : {
+                                backgroundColor: isLight
+                                  ? "rgba(255,255,255,0.8)"
+                                  : "rgba(255,255,255,0.08)",
+                                color: textColor,
+                              }
+                        }
+                      >
+                        <Icon size={16} strokeWidth={2.1} aria-hidden="true" />
+                      </span>
+                      <span
+                        className="truncate font-mono text-[10px] font-bold tabular-nums"
+                        style={{ color: textColor }}
+                      >
+                        {treatment.procedureTime}
+                      </span>
+                    </div>
 
-                  <div className="relative z-10 mt-2.5 min-w-0">
-                    <p
-                      className="text-[12.5px] font-bold leading-snug sm:text-[13px]"
-                      style={{ color: "var(--text-primary)" }}
-                    >
-                      {treatment.title}
-                    </p>
-                    <p
-                      className="mt-0.5 text-[11px] leading-snug"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      {treatment.subtitle}
-                    </p>
-                    <p
-                      className="mt-1.5 font-mono text-[10px] font-bold"
-                      style={{
-                        color:
-                          treatment.id === "implants" && isSelected
-                            ? "var(--accent-amber)"
-                            : textColor,
-                      }}
-                    >
-                      {treatment.badge}
-                    </p>
-                  </div>
-                </motion.button>
+                    <div className="mt-2.5 min-w-0">
+                      <p
+                        className="text-[12.5px] font-bold leading-snug sm:text-[13px]"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        {treatment.title}
+                      </p>
+                      <p
+                        className="mt-0.5 text-[11px] leading-snug"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        {treatment.subtitle}
+                      </p>
+                      <p
+                        className="mt-1.5 font-mono text-[10px] font-bold"
+                        style={{
+                          color:
+                            treatment.id === "implants" && isSelected
+                              ? "var(--accent-amber)"
+                              : textColor,
+                        }}
+                      >
+                        {treatment.badge}
+                      </p>
+                    </div>
+                  </motion.button>
+
+                  <Link
+                    href={detailHref}
+                    className="spatial-focus relative z-10 flex min-h-11 items-center justify-between gap-1 rounded-b-[16px] px-3 py-1.5 text-[10.5px] font-semibold leading-tight transition-colors hover:bg-[var(--surface-hover)] sm:text-[11px]"
+                    style={{
+                      borderTop: "1px solid var(--surface-hairline)",
+                      color: textColor,
+                    }}
+                  >
+                    <span className="min-w-0">Full Procedure &amp; FAQs</span>
+                    <ArrowUpRight
+                      size={13}
+                      strokeWidth={2.2}
+                      className="shrink-0"
+                      aria-hidden="true"
+                    />
+                  </Link>
+                </div>
               );
             })}
           </div>

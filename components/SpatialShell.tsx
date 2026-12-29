@@ -34,6 +34,7 @@ import {
 import { BrandMark } from "@/components/BrandMark";
 import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { PulseBars } from "@/components/MotionPrimitives";
+import { SiteMenuButton, SiteNavDrawer } from "@/components/SiteNavDrawer";
 import { useTheme } from "@/components/ThemeProvider";
 import { NAV_ITEMS, type SectionId } from "@/lib/clinic";
 import {
@@ -73,7 +74,13 @@ export function SpatialShell({ children }: SpatialShellProps) {
   const { liveQueue, profile, queueSchedule } = useClinicStore();
   const reduced = useReducedMotion() === true;
   const [activeId, setActiveId] = useState<SectionId>("overview");
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const scrollLockUntil = useRef<number>(0);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+
+  const closeDrawer = useCallback(() => {
+    setIsDrawerOpen(false);
+  }, []);
 
   /**
    * Hydration-safe IST clock: SSR and the client's first render use a fixed
@@ -286,8 +293,8 @@ export function SpatialShell({ children }: SpatialShellProps) {
       </div>
 
       {/* Sticky floating top glass bar */}
-      <header className="sticky top-0 z-40 px-2.5 pt-2.5 sm:px-4 sm:pt-3 xl:px-6">
-        <div className="glass-2 mx-auto flex max-w-[1360px] items-center justify-between gap-2 rounded-2xl px-2.5 py-1.5 sm:px-4 sm:py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:rounded-full xl:px-3.5">
+      <header className="sticky top-0 z-40 px-2 pt-2.5 sm:px-4 sm:pt-3 xl:px-6">
+        <div className="glass-2 mx-auto flex max-w-[1360px] items-center justify-between gap-2 rounded-2xl px-2 py-1.5 sm:px-4 sm:py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:rounded-full xl:px-3.5">
           {/* Left: Geometric monogram + studio title */}
           <a
             href="#overview"
@@ -481,7 +488,7 @@ export function SpatialShell({ children }: SpatialShellProps) {
               onClick={(event) => navigateTo(event, "book")}
               whileTap={reduced ? undefined : { scale: 0.96 }}
               transition={SPRING.pop}
-              className="cta-primary spatial-focus inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold whitespace-nowrap sm:px-4 sm:text-[13px]"
+              className="cta-primary spatial-focus hidden h-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold whitespace-nowrap sm:inline-flex sm:px-4 sm:text-[13px]"
             >
               <Calendar
                 size={15}
@@ -490,6 +497,12 @@ export function SpatialShell({ children }: SpatialShellProps) {
               />
               <span>Book Slot</span>
             </motion.a>
+
+            <SiteMenuButton
+              open={isDrawerOpen}
+              onClick={() => setIsDrawerOpen(true)}
+              buttonRef={menuTriggerRef}
+            />
           </div>
         </div>
 
@@ -676,6 +689,11 @@ export function SpatialShell({ children }: SpatialShellProps) {
           })}
         </div>
       </nav>
+      <SiteNavDrawer
+        open={isDrawerOpen}
+        onClose={closeDrawer}
+        returnFocusRef={menuTriggerRef}
+      />
     </div>
   );
 }

@@ -61,6 +61,7 @@ import {
   nextOpenDateLabel,
 } from "@/lib/opdTime";
 import { isSafeWhatsAppUrl } from "@/lib/security";
+import { TREATMENTS_SEO } from "@/lib/treatmentsSeo";
 import { useIstClock } from "@/lib/useIstClock";
 
 const DARK_PRIMARY = "#38BDF8";
@@ -79,6 +80,24 @@ const SLOT_PERIODS: readonly SlotPeriod[] = ["Morning", "Evening"];
 const subscribeNoop = () => () => {};
 const getClientDateKey = () => getLocalDateKey();
 const getServerDateKey = () => "";
+
+const subscribePopState = (onStoreChange: () => void) => {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("popstate", onStoreChange);
+  return () => window.removeEventListener("popstate", onStoreChange);
+};
+
+const getClientTreatmentParam = (): BookingTreatment | null => {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("treatment");
+  if (!raw) return null;
+  const normalized = raw.trim().toLowerCase();
+  return (
+    BOOKING_TREATMENTS.find((item) => item.toLowerCase() === normalized) ?? null
+  );
+};
+
+const getServerTreatmentParam = (): BookingTreatment | null => null;
 
 /** Props for the Step 6 BookingLocationDock composite section. */
 export interface BookingLocationDockProps {
@@ -419,9 +438,18 @@ export function BookingLocationDock({
     [],
   );
 
+  // Safely pre-select treatment from optional `?treatment=` query parameter
+  // on client mount without triggering Next.js Suspense or hydration errors.
+  const urlTreatment = useSyncExternalStore(
+    subscribePopState,
+    getClientTreatmentParam,
+    getServerTreatmentParam,
+  );
   const [patientCount, setPatientCount] = useState<number>(initialPatientCount);
-  const [treatment, setTreatment] =
-    useState<BookingTreatment>(initialTreatment);
+  const [selectedTreatment, setSelectedTreatment] =
+    useState<BookingTreatment | null>(null);
+  const treatment: BookingTreatment =
+    selectedTreatment ?? urlTreatment ?? initialTreatment;
   const [slotId, setSlotId] = useState<string>("m-1030");
   const [patientName, setPatientName] = useState<string>("");
   const [patientPhone, setPatientPhone] = useState<string>("");
@@ -842,7 +870,7 @@ export function BookingLocationDock({
                         type="button"
                         role="radio"
                         aria-checked={isActive}
-                        onClick={() => setTreatment(item)}
+                        onClick={() => setSelectedTreatment(item)}
                         whileTap={reduced ? undefined : { scale: 0.96 }}
                         transition={SPRING.pop}
                         className="spatial-focus relative inline-flex min-h-11 cursor-pointer items-center justify-center rounded-full px-3.5 py-2 text-xs font-semibold transition-colors sm:text-[13px]"
@@ -1433,85 +1461,172 @@ export function BookingLocationDock({
         </motion.div>
       </section>
 
-      {/* Sleek Non-Overlapping Bottom Footer Strip (with Studio Attribution Pill & Admin Link) */}
+      {/* Sleek Non-Overlapping Bottom Footer Strip with SEO Links & Attribution */}
       <footer
         aria-label="Clinic footer and studio attribution"
-        className="glass-1 flex flex-col items-center justify-between gap-3 rounded-[20px] px-4 py-3.5 text-center sm:flex-row sm:flex-wrap sm:px-6 sm:text-left"
+        className="glass-1 flex flex-col gap-4 rounded-[20px] px-4 py-4 sm:px-6 sm:py-5"
       >
-        <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
-          <span
-            className="text-xs font-bold tracking-[-0.01em]"
-            style={{ color: "var(--text-primary)" }}
-          >
-            {profile.clinicFullName}
-          </span>
-          <span
-            className="hidden text-xs sm:inline"
-            style={{ color: "var(--text-tertiary)" }}
-            aria-hidden="true"
-          >
-            &bull;
-          </span>
-          <span
-            className="font-mono text-[11px] font-medium"
-            style={{ color: "var(--text-secondary)" }}
-          >
-            {profile.locationShort} &bull; Reg. {profile.registrationNumber}
-          </span>
+        {/* Multi-column SEO Navigation Links (public routes only; /review stays unlisted) */}
+        <div
+          className="grid grid-cols-1 gap-5 pb-4 sm:grid-cols-2 md:grid-cols-3"
+          style={{ borderBottom: "1px solid var(--surface-hairline)" }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <p
+              className="font-mono text-[10px] font-bold uppercase tracking-[0.14em]"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              Treatments
+            </p>
+            <ul className="grid grid-cols-1 gap-0.5">
+              {TREATMENTS_SEO.map((item) => (
+                <li key={item.slug}>
+                  <Link
+                    href={`/treatments/${item.slug}`}
+                    className="spatial-focus inline-flex min-h-11 items-center rounded-lg px-1 text-xs font-medium transition-colors hover:text-[var(--accent-primary)] sm:text-[13px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {item.shortTitle}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <p
+              className="font-mono text-[10px] font-bold uppercase tracking-[0.14em]"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              Clinic &amp; Care
+            </p>
+            <ul className="grid grid-cols-1 gap-0.5">
+              <li>
+                <Link
+                  href="/about"
+                  className="spatial-focus inline-flex min-h-11 items-center rounded-lg px-1 text-xs font-medium transition-colors hover:text-[var(--accent-primary)] sm:text-[13px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  About Doctor &amp; Sterilization
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/care"
+                  className="spatial-focus inline-flex min-h-11 items-center rounded-lg px-1 text-xs font-medium transition-colors hover:text-[var(--accent-primary)] sm:text-[13px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Post-Op Care Guides (EN / MR / HI)
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          <div className="flex flex-col gap-1.5 sm:col-span-2 md:col-span-1">
+            <p
+              className="font-mono text-[10px] font-bold uppercase tracking-[0.14em]"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              Lead Clinician
+            </p>
+            <p
+              className="pt-1 text-xs font-semibold sm:text-[13px]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              {profile.doctorName}
+            </p>
+            <p
+              className="text-xs leading-relaxed"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {profile.doctorQualification}
+            </p>
+            <p
+              className="font-mono text-[11px]"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              {profile.timings}
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <Link
-            href="/care"
-            className="spatial-focus inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-semibold transition-colors hover:bg-[var(--surface-hover)]"
-            style={{
-              backgroundColor: "var(--surface-inset-bg)",
-              borderTop: "1px solid var(--surface-hairline)",
-              color: "var(--text-secondary)",
-            }}
-          >
-            <HeartPulse size={12} strokeWidth={2.2} aria-hidden="true" />
-            <span>Post-Op Care</span>
-          </Link>
-
-          <Link
-            href="/admin"
-            className="spatial-focus inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-semibold transition-colors hover:bg-[var(--surface-hover)]"
-            style={{
-              backgroundColor: "var(--surface-inset-bg)",
-              borderTop: "1px solid var(--surface-hairline)",
-              color: "var(--text-secondary)",
-            }}
-          >
-            <Lock size={12} strokeWidth={2.2} aria-hidden="true" />
-            <span>Clinic Admin</span>
-          </Link>
-
-          <motion.a
-            href={STUDIO_ATTRIBUTION.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            whileTap={reduced ? undefined : { scale: 0.97 }}
-            transition={SPRING.pop}
-            className="spatial-focus inline-flex min-h-11 max-w-full items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[11px] font-semibold transition-all hover:scale-[1.02]"
-            style={{
-              background: isLight
-                ? "linear-gradient(135deg, rgba(224,242,254,0.9) 0%, rgba(224,231,255,0.9) 100%)"
-                : "linear-gradient(135deg, rgba(14,165,233,0.18) 0%, rgba(79,70,229,0.2) 100%)",
-              color: "var(--text-primary)",
-              boxShadow: "0 6px 18px -8px rgba(14, 165, 233, 0.34), inset 0 1px 0 rgba(255,255,255,0.5)",
-            }}
-            aria-label={STUDIO_ATTRIBUTION.label}
-          >
-            <Sparkles
-              size={12}
-              strokeWidth={2.2}
-              className="shrink-0"
-              style={{ color: "var(--accent-primary)" }}
+        {/* Bottom Identity, Admin & Studio Attribution Bar */}
+        <div className="flex flex-col items-center justify-between gap-3 text-center sm:flex-row sm:flex-wrap sm:text-left">
+          <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+            <span
+              className="text-xs font-bold tracking-[-0.01em]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              {profile.clinicFullName}
+            </span>
+            <span
+              className="hidden text-xs sm:inline"
+              style={{ color: "var(--text-tertiary)" }}
               aria-hidden="true"
-            />
-            <span className="truncate">{STUDIO_ATTRIBUTION.label}</span>
-          </motion.a>
+            >
+              &bull;
+            </span>
+            <span
+              className="font-mono text-[11px] font-medium"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {profile.locationShort} &bull; Reg. {profile.registrationNumber}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Link
+              href="/care"
+              className="spatial-focus inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-semibold transition-colors hover:bg-[var(--surface-hover)]"
+              style={{
+                backgroundColor: "var(--surface-inset-bg)",
+                borderTop: "1px solid var(--surface-hairline)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <HeartPulse size={12} strokeWidth={2.2} aria-hidden="true" />
+              <span>Post-Op Care</span>
+            </Link>
+
+            <Link
+              href="/admin"
+              className="spatial-focus inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-semibold transition-colors hover:bg-[var(--surface-hover)]"
+              style={{
+                backgroundColor: "var(--surface-inset-bg)",
+                borderTop: "1px solid var(--surface-hairline)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <Lock size={12} strokeWidth={2.2} aria-hidden="true" />
+              <span>Clinic Admin</span>
+            </Link>
+
+            <motion.a
+              href={STUDIO_ATTRIBUTION.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              whileTap={reduced ? undefined : { scale: 0.97 }}
+              transition={SPRING.pop}
+              className="spatial-focus inline-flex min-h-11 max-w-full items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[11px] font-semibold transition-all hover:scale-[1.02]"
+              style={{
+                background: isLight
+                  ? "linear-gradient(135deg, rgba(224,242,254,0.9) 0%, rgba(224,231,255,0.9) 100%)"
+                  : "linear-gradient(135deg, rgba(14,165,233,0.18) 0%, rgba(79,70,229,0.2) 100%)",
+                color: "var(--text-primary)",
+                boxShadow: "0 6px 18px -8px rgba(14, 165, 233, 0.34), inset 0 1px 0 rgba(255,255,255,0.5)",
+              }}
+              aria-label={STUDIO_ATTRIBUTION.label}
+            >
+              <Sparkles
+                size={12}
+                strokeWidth={2.2}
+                className="shrink-0"
+                style={{ color: "var(--accent-primary)" }}
+                aria-hidden="true"
+              />
+              <span className="truncate">{STUDIO_ATTRIBUTION.label}</span>
+            </motion.a>
+          </div>
         </div>
       </footer>
     </div>
