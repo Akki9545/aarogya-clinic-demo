@@ -33,9 +33,20 @@ import {
   isSafeHttpUrl,
   normalizeWhatsAppDigits,
   sanitizeInlineText,
+  sanitizeMessageText,
   sanitizePhoneDigits,
   sanitizeStoredText,
 } from "@/lib/security";
+import {
+  DEMO_SMILE_IMAGES,
+  MAX_SMILE_CASES,
+  isTrustedDemoSmileImage,
+} from "@/lib/smileGallery";
+import {
+  MAX_IMAGE_DATA_URL_LENGTH,
+  isSafeHttpsImageUrl,
+  isSafeRasterDataUrl,
+} from "@/lib/imageCompress";
 
 export { normalizeWhatsAppDigits, sanitizePhoneDigits };
 
@@ -47,10 +58,11 @@ export const CLINIC_STORE_STORAGE_KEY = "aarogya-clinic-store-v1";
 
 /** Centralized runtime validation and input length limits shared by store and forms. */
 export const STORE_LIMITS = {
-  maxStoreJsonBytes: 256_000,
+  maxStoreJsonBytes: 4_500_000,
   maxSlots: 24,
   maxProcedures: 100,
   maxAppointments: 500,
+  maxSmileCases: MAX_SMILE_CASES,
   maxFee: 10_000_000,
   maxWaitingPatients: 99,
   maxWaitMinutes: 240,
@@ -87,6 +99,11 @@ export const STORE_LIMITS = {
   maxPrivateFeedbacks: 100,
   quickSendLog: 600,
   maxQuickSendLog: 10,
+  smileTitle: 80,
+  smileCategory: 60,
+  smileDuration: 40,
+  smileNote: 240,
+  smileImageUrl: MAX_IMAGE_DATA_URL_LENGTH,
 } as const;
 
 /** Discrete slot availability options managed from /admin. */
@@ -343,6 +360,46 @@ export interface AppointmentRecord {
   createdAt: string;
 }
 
+/** Single Before/After Smile Gallery clinical case managed from /admin. */
+export interface SmileCase {
+  /** Stable unique identifier. */
+  id: string;
+  /** Short clinical case headline (e.g. "Single Molar Titanium Implant"). */
+  title: string;
+  /** Treatment category label (e.g. "Dental Implants"). */
+  treatmentCategory: string;
+  /** Concise duration label (e.g. "2 Visits", "6 Months"). */
+  durationLabel: string;
+  /** Sanitized plain-text clinical note describing the outcome. */
+  clinicalNote: string;
+  /** Safe https:// URL, compressed raster data:image/ URL, or trusted demo SVG. */
+  beforeImage: string;
+  /** Safe https:// URL, compressed raster data:image/ URL, or trusted demo SVG. */
+  afterImage: string;
+  /** True for seeded schematic demo visuals; false for real clinic uploads. */
+  isDemoCase: boolean;
+}
+
+/** Input payload for adding a new Smile Gallery case from /admin. */
+export interface NewSmileCaseInput {
+  title: string;
+  treatmentCategory: string;
+  durationLabel: string;
+  clinicalNote: string;
+  beforeImage: string;
+  afterImage: string;
+  isDemoCase?: boolean;
+}
+
+/** Non-crashing persistence outcome returned by storage adapters. */
+export type ClinicStoreSaveResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "quota" | "too_large" | "unavailable";
+      message: string;
+    };
+
 /** Root serializable clinic store snapshot. */
 export interface ClinicStoreState {
   /** Schema version number for future migrations. */
@@ -367,6 +424,10 @@ export interface ClinicStoreState {
   privateFeedbacks: PrivateFeedback[];
   /** Last 10 zero-API WhatsApp quick-send actions logged by the admin. */
   quickSendLog: QuickSendLogEntry[];
+  /** Visibility toggle for the Before/After Smile Gallery on `/`. */
+  smileGalleryEnabled: boolean;
+  /** Up to 6 Before/After Smile Gallery cases displayed on `/`. */
+  smileCases: SmileCase[];
 }
 
 /** Zero-API WhatsApp quick-send log entry recorded by the admin console. */
@@ -414,7 +475,7 @@ export interface NewProcedureInput {
  */
 export interface ClinicStoreAdapter {
   load: () => ClinicStoreState | null;
-  save: (state: ClinicStoreState) => void;
+  save: (state: ClinicStoreState) => ClinicStoreSaveResult | void;
   subscribe?: (onChange: (state: ClinicStoreState) => void) => () => void;
 }
 
@@ -521,6 +582,43 @@ const SEED_PRIVATE_FEEDBACKS: readonly PrivateFeedback[] = [
   },
 ] as const;
 
+/** Three seeded clinical demo cases using lightweight embedded SVG visuals. */
+const SEED_SMILE_CASES: readonly SmileCase[] = [
+  {
+    id: "smile-demo-implants",
+    title: "Single Molar Titanium Implant",
+    treatmentCategory: "Dental Implants",
+    durationLabel: "2 Visits",
+    clinicalNote:
+      "CBCT-guided titanium fixture placement with a custom abutment and screw-retained zirconia crown restoring balanced molar chewing.",
+    beforeImage: DEMO_SMILE_IMAGES.implantBefore,
+    afterImage: DEMO_SMILE_IMAGES.implantAfter,
+    isDemoCase: true,
+  },
+  {
+    id: "smile-demo-veneers",
+    title: "Conservative Porcelain Veneers",
+    treatmentCategory: "Smile Design & Veneers",
+    durationLabel: "3 Visits",
+    clinicalNote:
+      "Digital shade matching and ultra-thin ceramic veneers to close the anterior midline gap and harmonize incisal symmetry.",
+    beforeImage: DEMO_SMILE_IMAGES.veneerBefore,
+    afterImage: DEMO_SMILE_IMAGES.veneerAfter,
+    isDemoCase: true,
+  },
+  {
+    id: "smile-demo-aligners",
+    title: "Anterior Crowding Correction",
+    treatmentCategory: "Invisible Aligners",
+    durationLabel: "6 Months",
+    clinicalNote:
+      "Intraoral scan-planned clear aligner sequence guiding rotated incisors into a balanced parabolic arch for easier hygiene.",
+    beforeImage: DEMO_SMILE_IMAGES.alignerBefore,
+    afterImage: DEMO_SMILE_IMAGES.alignerAfter,
+    isDemoCase: true,
+  },
+] as const;
+
 /** Default clinic store snapshot used for SSR and Reset Demo Data. */
 export const DEFAULT_CLINIC_STORE: ClinicStoreState = {
   schemaVersion: CLINIC_STORE_VERSION,
@@ -580,6 +678,8 @@ export const DEFAULT_CLINIC_STORE: ClinicStoreState = {
   appointments: SEED_APPOINTMENTS.map((apt) => ({ ...apt })),
   privateFeedbacks: SEED_PRIVATE_FEEDBACKS.map((fb) => ({ ...fb })),
   quickSendLog: [],
+  smileGalleryEnabled: true,
+  smileCases: SEED_SMILE_CASES.map((item) => ({ ...item })),
 };
 
 /** Returns a fresh deep clone of the default demo clinic store. */
@@ -607,6 +707,8 @@ export function cloneDefaultClinicStore(
       (fb) => ({ ...fb }),
     ),
     quickSendLog: [],
+    smileGalleryEnabled: true,
+    smileCases: SEED_SMILE_CASES.map((item) => ({ ...item })),
   };
 }
 
@@ -1550,6 +1652,147 @@ function normalizeAppointments(value: unknown): AppointmentRecord[] {
   return parsed;
 }
 
+/**
+ * Validate a Smile Gallery image source against an explicit safe allowlist:
+ * built-in trusted demo SVGs, credential-free `https://` URLs, or base64
+ * JPEG/PNG/WebP data URLs. Rejects `javascript:`, `http://`, arbitrary SVGs,
+ * and oversized strings.
+ */
+export function isSafeStoredSmileImage(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  return (
+    isTrustedDemoSmileImage(trimmed) ||
+    isSafeRasterDataUrl(trimmed) ||
+    isSafeHttpsImageUrl(trimmed)
+  );
+}
+
+/** Merge a partial Smile Case update with strict field allowlisting & image checks. */
+export function applySmileCasePatch(
+  prev: SmileCase,
+  patch: Partial<Omit<SmileCase, "id">>,
+): SmileCase {
+  if (!isRecord(patch)) return prev;
+  const titleRaw = getOwn(patch, "title");
+  const categoryRaw = getOwn(patch, "treatmentCategory");
+  const durationRaw = getOwn(patch, "durationLabel");
+  const noteRaw = getOwn(patch, "clinicalNote");
+  const beforeRaw = getOwn(patch, "beforeImage");
+  const afterRaw = getOwn(patch, "afterImage");
+  const demoRaw = getOwn(patch, "isDemoCase");
+
+  const nextBefore = isSafeStoredSmileImage(beforeRaw)
+    ? beforeRaw.trim()
+    : prev.beforeImage;
+  const nextAfter = isSafeStoredSmileImage(afterRaw)
+    ? afterRaw.trim()
+    : prev.afterImage;
+
+  const imagesAreDemo =
+    isTrustedDemoSmileImage(nextBefore) && isTrustedDemoSmileImage(nextAfter);
+
+  return {
+    id: prev.id,
+    title:
+      typeof titleRaw === "string"
+        ? sanitizeStoredText(titleRaw, STORE_LIMITS.smileTitle) || prev.title
+        : prev.title,
+    treatmentCategory:
+      typeof categoryRaw === "string"
+        ? sanitizeStoredText(categoryRaw, STORE_LIMITS.smileCategory) ||
+          prev.treatmentCategory
+        : prev.treatmentCategory,
+    durationLabel:
+      typeof durationRaw === "string"
+        ? sanitizeStoredText(durationRaw, STORE_LIMITS.smileDuration) ||
+          prev.durationLabel
+        : prev.durationLabel,
+    clinicalNote:
+      typeof noteRaw === "string"
+        ? sanitizeMessageText(noteRaw, STORE_LIMITS.smileNote)
+        : prev.clinicalNote,
+    beforeImage: nextBefore,
+    afterImage: nextAfter,
+    isDemoCase: typeof demoRaw === "boolean" ? demoRaw : imagesAreDemo,
+  };
+}
+
+/** Normalize the Smile Gallery case list (capped at 6, safe images only). */
+function normalizeSmileCases(value: unknown): SmileCase[] {
+  if (!Array.isArray(value)) {
+    return SEED_SMILE_CASES.map((item) => ({ ...item }));
+  }
+
+  const parsed: SmileCase[] = [];
+  const seenIds = new Set<string>();
+  for (const item of value) {
+    if (parsed.length >= STORE_LIMITS.maxSmileCases) break;
+    if (!isRecord(item)) continue;
+
+    const id = toSafeOptionalStoredString(
+      getOwn(item, "id"),
+      "",
+      STORE_LIMITS.id,
+    );
+    const title = toSafeOptionalStoredString(
+      getOwn(item, "title"),
+      "",
+      STORE_LIMITS.smileTitle,
+    );
+    const beforeImage = getOwn(item, "beforeImage");
+    const afterImage = getOwn(item, "afterImage");
+
+    if (
+      !id ||
+      seenIds.has(id) ||
+      !title ||
+      !isSafeStoredSmileImage(beforeImage) ||
+      !isSafeStoredSmileImage(afterImage)
+    ) {
+      continue;
+    }
+
+    const demoRaw = getOwn(item, "isDemoCase");
+    const trimmedBefore = beforeImage.trim();
+    const trimmedAfter = afterImage.trim();
+    const isDemoCase =
+      typeof demoRaw === "boolean"
+        ? demoRaw
+        : isTrustedDemoSmileImage(trimmedBefore) &&
+          isTrustedDemoSmileImage(trimmedAfter);
+
+    seenIds.add(id);
+    parsed.push({
+      id,
+      title,
+      treatmentCategory: toSafeStoredString(
+        getOwn(item, "treatmentCategory"),
+        "Dental Implants",
+        STORE_LIMITS.smileCategory,
+      ),
+      durationLabel: toSafeStoredString(
+        getOwn(item, "durationLabel"),
+        "2 Visits",
+        STORE_LIMITS.smileDuration,
+      ),
+      clinicalNote:
+        typeof getOwn(item, "clinicalNote") === "string"
+          ? sanitizeMessageText(
+              getOwn(item, "clinicalNote") as string,
+              STORE_LIMITS.smileNote,
+            )
+          : "",
+      beforeImage: trimmedBefore,
+      afterImage: trimmedAfter,
+      isDemoCase,
+    });
+  }
+
+  return parsed;
+}
+
 /** Validate and normalize an unknown JSON payload into a safe ClinicStoreState. */
 export function normalizeClinicStore(raw: unknown): ClinicStoreState | null {
   if (!isRecord(raw)) return null;
@@ -1561,6 +1804,7 @@ export function normalizeClinicStore(raw: unknown): ClinicStoreState | null {
   const proceduresRaw = getOwn(raw, "procedures");
   const appointmentsRaw = getOwn(raw, "appointments");
   const quickSendLogRaw = getOwn(raw, "quickSendLog");
+  const galleryEnabledRaw = getOwn(raw, "smileGalleryEnabled");
 
   if (
     !isRecord(liveQueueRaw) ||
@@ -1585,6 +1829,9 @@ export function normalizeClinicStore(raw: unknown): ClinicStoreState | null {
     // Older persisted snapshots without the key merge safely into the seed.
     privateFeedbacks: normalizePrivateFeedbacks(getOwn(raw, "privateFeedbacks")),
     quickSendLog: normalizeQuickSendLog(quickSendLogRaw),
+    smileGalleryEnabled:
+      typeof galleryEnabledRaw === "boolean" ? galleryEnabledRaw : true,
+    smileCases: normalizeSmileCases(getOwn(raw, "smileCases")),
   };
 }
 
@@ -1601,9 +1848,32 @@ export function parseClinicStoreJson(json: string | null): ClinicStoreState | nu
   }
 }
 
+/** Detect browser localStorage quota exhaustion errors across engines. */
+function isQuotaExceededError(error: unknown): boolean {
+  if (typeof DOMException !== "undefined" && error instanceof DOMException) {
+    return (
+      error.name === "QuotaExceededError" ||
+      error.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+      error.code === 22 ||
+      error.code === 1014
+    );
+  }
+  if (typeof error === "object" && error !== null) {
+    const record = error as { name?: unknown; code?: unknown };
+    return (
+      record.name === "QuotaExceededError" ||
+      record.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+      record.code === 22 ||
+      record.code === 1014
+    );
+  }
+  return false;
+}
+
 /**
- * Default localStorage-backed adapter with cross-tab `storage` event sync.
- * Keep this contract so a Firebase/Supabase adapter can drop in later.
+ * Default localStorage-backed adapter with cross-tab `storage` event sync and
+ * graceful QuotaExceededError handling. Keep this contract so a Firebase or
+ * Supabase adapter can drop in later.
  */
 export function createLocalStorageAdapter(
   storageKey = CLINIC_STORE_STORAGE_KEY,
@@ -1618,13 +1888,36 @@ export function createLocalStorageAdapter(
       }
     },
     save: (state) => {
-      if (typeof window === "undefined") return;
+      if (typeof window === "undefined") {
+        return { ok: true };
+      }
       try {
         const serialized = JSON.stringify(state);
-        if (serialized.length > STORE_LIMITS.maxStoreJsonBytes) return;
+        if (serialized.length > STORE_LIMITS.maxStoreJsonBytes) {
+          return {
+            ok: false,
+            reason: "too_large",
+            message:
+              "Browser storage is nearing its limit. Delete an uploaded Smile Gallery case or use an https:// image URL so changes persist across tabs.",
+          };
+        }
         window.localStorage.setItem(storageKey, serialized);
-      } catch {
-        // Ignore quota or privacy-mode storage restrictions.
+        return { ok: true };
+      } catch (error) {
+        if (isQuotaExceededError(error)) {
+          return {
+            ok: false,
+            reason: "quota",
+            message:
+              "Browser storage quota reached (QuotaExceededError). Your latest change is shown for this session only — remove an older uploaded photo or paste an https:// URL to free space.",
+          };
+        }
+        return {
+          ok: false,
+          reason: "unavailable",
+          message:
+            "Browser storage is currently unavailable (private mode or restricted permissions). Changes will remain active only in this tab.",
+        };
       }
     },
     subscribe: (onChange) => {

@@ -16,7 +16,6 @@ import { useTheme } from "@/components/ThemeProvider";
 import {
   SLOT_AVAILABILITY_OPTIONS,
   STORE_LIMITS,
-  type QueueScheduleSettings,
   type SlotAvailability,
 } from "@/lib/clinicStore";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
@@ -86,7 +85,7 @@ function AdminToggle({ id, checked, onToggle }: AdminToggleProps) {
       onClick={onToggle}
       className="spatial-focus relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors"
       style={{
-        backgroundColor: checked ? "var(--grad-emerald)" : "var(--pill-track-bg)",
+        background: checked ? "var(--grad-emerald)" : "var(--pill-track-bg)",
       }}
     >
       <motion.span
@@ -162,7 +161,7 @@ export function AdminSettingsTab() {
   };
 
   const handleTimeChange = (
-    field: QueueScheduleSettings["morningStart"],
+    field: "morningStart" | "morningEnd" | "eveningStart" | "eveningEnd",
     rawValue: string,
   ) => {
     if (OPD_TIME_PATTERN.test(rawValue)) {

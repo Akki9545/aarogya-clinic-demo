@@ -27,22 +27,22 @@ function escapeVCardValue(value: string): string {
 /** Build the vCard 3.0 ADR property (PO box, ext, street, city, state, zip). */
 function buildAdrValue(profile: ClinicProfile): string {
   const street = sanitizeStoredText(profile.address, 200);
-  const cityPart = profile.locationShort.trim();
-  // Nagpur addresses keep the PIN code embedded in the city label.
-  const zipMatch = cityPart.match(/\b(\d{6})\b/);
+  const cityPart = sanitizeStoredText(profile.locationShort, 80);
+  const zipMatch = `${cityPart} ${street}`.match(/\b(\d{6})\b/);
   const state = "Maharashtra";
   const zip = zipMatch ? zipMatch[1] : "440010";
+  const segments = cityPart
+    .split(",")
+    .map((part) => part.replace(/\b\d{6}\b/g, "").trim())
+    .filter(Boolean);
   const city =
-    zipMatch && cityPart.toLowerCase().includes(zipMatch[1])
-      ? cityPart.replace(zipMatch[1], "").replace(/,\s*$/g, "").trim() ||
-        "Nagpur"
-      : cityPart.toLowerCase().includes("nagpur")
-        ? "Nagpur"
-        : "Nagpur";
+    segments.length >= 2
+      ? segments[segments.length - 1]
+      : segments[0] || "Nagpur";
 
-  return escapeVCardValue(
-    ["", "", street, city, state, zip, "IN"].join(","),
-  );
+  return ["", "", street, city, state, zip, "IN"]
+    .map(escapeVCardValue)
+    .join(";");
 }
 
 /**

@@ -396,7 +396,7 @@ export function AdminOverviewTab({
               }
               className="spatial-focus relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors"
               style={{
-                backgroundColor: queueSchedule.autoOpdSchedule
+                background: queueSchedule.autoOpdSchedule
                   ? "var(--grad-emerald)"
                   : "var(--pill-track-bg)",
               }}

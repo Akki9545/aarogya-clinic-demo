@@ -27,6 +27,8 @@ import { EASE, INSTANT, SPRING } from "@/lib/motion";
 import {
   buildSafeWhatsAppHref,
   isSafeHttpUrl,
+  sanitizeInlineText,
+  sanitizeMessageText,
   sanitizePhoneDigits,
   sanitizeStoredText,
 } from "@/lib/security";
@@ -171,7 +173,7 @@ export function ReviewShield({ profile }: ShieldProfile) {
 
   const handleNameChange = useCallback(
     (event: ReactChangeEvent<HTMLInputElement>) => {
-      setName(sanitizeStoredText(event.target.value, STORE_LIMITS.patientName));
+      setName(sanitizeInlineText(event.target.value, STORE_LIMITS.patientName));
     },
     [],
   );
@@ -186,8 +188,12 @@ export function ReviewShield({ profile }: ShieldProfile) {
 
   const handleMessageChange = useCallback(
     (event: ReactChangeEvent<HTMLTextAreaElement>) => {
-      // Strip HTML tags and control chars live; enforce the 600-char cap.
-      setMessage(sanitizeStoredText(event.target.value, STORE_LIMITS.feedbackMessage));
+      // Strip control chars and HTML tag patterns live without trimming spaces.
+      const cleaned = sanitizeInlineText(
+        event.target.value,
+        STORE_LIMITS.feedbackMessage,
+      ).replace(/<[^>]*>/g, " ");
+      setMessage(cleaned);
     },
     [],
   );
@@ -196,7 +202,7 @@ export function ReviewShield({ profile }: ShieldProfile) {
     (event: ReactFormEvent) => {
       event.preventDefault();
       const cleanName = sanitizeStoredText(name, STORE_LIMITS.patientName);
-      const cleanMessage = sanitizeStoredText(
+      const cleanMessage = sanitizeMessageText(
         message,
         STORE_LIMITS.feedbackMessage,
       );
@@ -287,7 +293,7 @@ export function ReviewShield({ profile }: ShieldProfile) {
               transition={reduced ? INSTANT : { duration: 0.22, ease: EASE }}
               className="flex flex-col items-center gap-4 rounded-3xl p-5 text-center"
               style={{
-                backgroundColor: isLight
+                background: isLight
                   ? "linear-gradient(135deg, rgba(209,250,229,0.7) 0%, rgba(224,242,254,0.7) 100%)"
                   : "linear-gradient(135deg, rgba(16,185,129,0.16) 0%, rgba(14,165,233,0.14) 100%)",
                 boxShadow:
@@ -359,7 +365,7 @@ export function ReviewShield({ profile }: ShieldProfile) {
                 transition={reduced ? INSTANT : { duration: 0.22, ease: EASE }}
                 className="flex flex-col items-center gap-4 rounded-3xl p-6 text-center"
                 style={{
-                  backgroundColor: isLight
+                  background: isLight
                     ? "linear-gradient(135deg, rgba(224,242,254,0.7) 0%, rgba(224,231,255,0.7) 100%)"
                     : "linear-gradient(135deg, rgba(56,189,248,0.14) 0%, rgba(79,70,229,0.16) 100%)",
                 }}

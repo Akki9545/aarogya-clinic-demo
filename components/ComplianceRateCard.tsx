@@ -1352,7 +1352,7 @@ export function ComplianceRateCard({
                         </div>
 
                         <p className="mt-2.5 w-full text-center text-[8px] font-medium text-slate-500">
-                          {profile.doctorName} · {profile.registrationNumber} ·
+                          {profile.doctorName} · {profile.registrationNumber} ·{" "}
                           {profile.address}
                         </p>
                       </motion.div>

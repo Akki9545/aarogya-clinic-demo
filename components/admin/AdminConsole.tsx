@@ -2,8 +2,10 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
+  AlertTriangle,
   ArrowLeft,
   CalendarCheck2,
+  Images,
   Inbox,
   LayoutDashboard,
   MessageCircle,
@@ -12,6 +14,7 @@ import {
   ReceiptText,
   Settings2,
   Sun,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -25,6 +28,7 @@ import { AdminQuickSendTab } from "@/components/admin/AdminQuickSendTab";
 import { AdminRateCardTab } from "@/components/admin/AdminRateCardTab";
 import { AdminReviewInboxTab } from "@/components/admin/AdminReviewInboxTab";
 import { AdminSettingsTab } from "@/components/admin/AdminSettingsTab";
+import { AdminSmileGalleryTab } from "@/components/admin/AdminSmileGalleryTab";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
 import type { QuickSendPrefill } from "@/lib/postOpGuides";
 
@@ -32,6 +36,7 @@ type AdminTabId =
   | "overview"
   | "appointments"
   | "rates"
+  | "gallery"
   | "quicksend"
   | "review"
   | "settings";
@@ -39,6 +44,7 @@ type AdminTabId =
 interface AdminNavItem {
   id: AdminTabId;
   label: string;
+  sidebarLabel: string;
   shortLabel: string;
   description: string;
   icon: LucideIcon;
@@ -48,6 +54,7 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   {
     id: "overview",
     label: "Overview & Live Queue",
+    sidebarLabel: "Live Queue",
     shortLabel: "Queue",
     description: "Real-time waiting count, wait time, status & KPIs.",
     icon: LayoutDashboard,
@@ -55,20 +62,32 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   {
     id: "appointments",
     label: "Appointments Manager",
-    shortLabel: "Bookings",
+    sidebarLabel: "Appointments",
+    shortLabel: "Book",
     description: "Confirm slots, message patients, and add walk-ins.",
     icon: CalendarCheck2,
   },
   {
     id: "rates",
     label: "Rate Card (EN / MR / HI)",
+    sidebarLabel: "Rate Card",
     shortLabel: "Rates",
     description: "Edit starting fees, translations, and visibility.",
     icon: ReceiptText,
   },
   {
+    id: "gallery",
+    label: "Smile Gallery",
+    sidebarLabel: "Smile Gallery",
+    shortLabel: "Gallery",
+    description:
+      "Manage Before/After comparison cases with client-side image compression.",
+    icon: Images,
+  },
+  {
     id: "quicksend",
     label: "WhatsApp Quick Send",
+    sidebarLabel: "Quick Send",
     shortLabel: "Send",
     description:
       "Zero-API care guides, 6-month recalls, follow-ups, and review shields.",
@@ -77,7 +96,8 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   {
     id: "review",
     label: "Review Shield Inbox",
-    shortLabel: "Reviews",
+    sidebarLabel: "Review Shield",
+    shortLabel: "Inbox",
     description:
       "Private 1–3 star feedback from /review: resolve, reopen, and WhatsApp follow-ups.",
     icon: Inbox,
@@ -85,7 +105,8 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   {
     id: "settings",
     label: "Slots & Clinic Settings",
-    shortLabel: "Settings",
+    sidebarLabel: "Slots & Settings",
+    shortLabel: "Setup",
     description: "Slot availability, profile, timings, and demo reset.",
     icon: Settings2,
   },
@@ -99,7 +120,13 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
  */
 export function AdminConsole() {
   const { isLight, toggleTheme } = useTheme();
-  const { profile, appointments, unreadFeedbackCount } = useClinicStore();
+  const {
+    profile,
+    appointments,
+    unreadFeedbackCount,
+    storageWarning,
+    dismissStorageWarning,
+  } = useClinicStore();
   const reduced = useReducedMotion() === true;
   const [activeTab, setActiveTab] = useState<AdminTabId>("overview");
   const [quickSendPrefill, setQuickSendPrefill] = useState<QuickSendPrefill | null>(null);
@@ -319,17 +346,7 @@ export function AdminConsole() {
                       aria-hidden="true"
                     />
                     <span className="truncate text-[13px] font-semibold">
-                      {item.shortLabel === "Rates"
-                        ? "Rate Card"
-                        : item.shortLabel === "Bookings"
-                          ? "Appointments"
-                          : item.shortLabel === "Send"
-                            ? "Quick Send"
-                            : item.shortLabel === "Reviews"
-                              ? "Review Shield"
-                              : item.shortLabel === "Queue"
-                                ? "Live Queue"
-                                : "Slots & Settings"}
+                      {item.sidebarLabel}
                     </span>
                   </span>
                   {item.id === "review" && unreadFeedbackCount > 0 ? (
@@ -412,6 +429,51 @@ export function AdminConsole() {
             </p>
           </div>
 
+          <AnimatePresence initial={false}>
+            {storageWarning ? (
+              <motion.div
+                key="storage-quota-warning"
+                role="alert"
+                initial={reduced ? false : { opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduced ? undefined : { opacity: 0, y: -6 }}
+                transition={reduced ? INSTANT : { duration: 0.18, ease: EASE }}
+                className="flex items-start justify-between gap-3 rounded-[18px] p-3.5 sm:items-center sm:p-4"
+                style={{
+                  backgroundColor: isLight
+                    ? "rgba(245, 158, 11, 0.14)"
+                    : "rgba(245, 158, 11, 0.18)",
+                  borderTop: "1px solid rgba(251, 191, 36, 0.45)",
+                  color: isLight ? "#92400E" : "#FDE68A",
+                }}
+              >
+                <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
+                  <AlertTriangle
+                    size={18}
+                    strokeWidth={2.2}
+                    className="mt-0.5 shrink-0 sm:mt-0"
+                    aria-hidden="true"
+                  />
+                  <p className="text-xs font-medium leading-relaxed sm:text-[13px]">
+                    {storageWarning}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={dismissStorageWarning}
+                  aria-label="Dismiss storage warning"
+                  className="spatial-focus inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full"
+                  style={{
+                    backgroundColor: "rgba(245, 158, 11, 0.18)",
+                    color: "inherit",
+                  }}
+                >
+                  <X size={16} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={activeTab}
@@ -429,6 +491,8 @@ export function AdminConsole() {
                 <AdminAppointmentsTab onQuickSend={handleQuickSendPrefill} />
               ) : activeTab === "rates" ? (
                 <AdminRateCardTab />
+              ) : activeTab === "gallery" ? (
+                <AdminSmileGalleryTab />
               ) : activeTab === "quicksend" ? (
                 <AdminQuickSendTab prefill={quickSendPrefill} />
               ) : activeTab === "review" ? (
@@ -441,12 +505,12 @@ export function AdminConsole() {
         </main>
       </div>
 
-      {/* Mobile / Tablet Bottom Glass Dock (360px safe, 6 equal tabs) */}
+      {/* Mobile / Tablet Bottom Glass Dock (360px safe, 7 equal tabs >= 44px each) */}
       <nav
         aria-label="Mobile admin navigation"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden"
       >
-        <div className="glass-2 pointer-events-auto grid w-full max-w-[440px] grid-cols-6 rounded-full p-1">
+        <div className="glass-2 pointer-events-auto grid w-full max-w-[460px] grid-cols-7 rounded-full p-1">
           {ADMIN_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;

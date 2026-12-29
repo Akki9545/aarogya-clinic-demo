@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -18,11 +19,13 @@ import {
   applyProcedurePatch,
   applyProfilePatch,
   applyQueueSchedulePatch,
+  applySmileCasePatch,
   cloneDefaultClinicStore,
   createLocalStorageAdapter,
   createStoreId,
   estimateTreatmentFee,
   getNextProcedureCode,
+  isSafeStoredSmileImage,
   isValidAppointmentStatus,
   isValidProcedureCategory,
   isValidSlotAvailability,
@@ -32,20 +35,24 @@ import {
   type ClinicProcedure,
   type ClinicProfile,
   type ClinicStoreAdapter,
+  type ClinicStoreSaveResult,
   type ClinicStoreState,
   type FeedbackRating,
   type LiveQueueState,
   type NewAppointmentInput,
   type NewPrivateFeedbackInput,
   type NewProcedureInput,
+  type NewSmileCaseInput,
   type PrivateFeedback,
   type QueuePresetId,
   type QueueScheduleSettings,
   type QuickSendLogEntry,
   type SlotAvailability,
+  type SmileCase,
 } from "@/lib/clinicStore";
 import { sanitizeMessageText, sanitizeStoredText } from "@/lib/security";
 import { isValidCareTemplate, isValidIndianPhone10 } from "@/lib/postOpGuides";
+import { isTrustedDemoSmileImage } from "@/lib/smileGallery";
 
 /** Public actions and live state exposed by `useClinicStore()`. */
 export interface ClinicStoreContextValue {
@@ -69,6 +76,14 @@ export interface ClinicStoreContextValue {
   privateFeedbacks: PrivateFeedback[];
   /** Convenience slice for the last 10 zero-API WhatsApp quick-sends. */
   quickSendLog: QuickSendLogEntry[];
+  /** Visibility toggle controlling whether the Smile Gallery renders on `/`. */
+  smileGalleryEnabled: boolean;
+  /** Ordered Smile Gallery Before/After cases (max 6). */
+  smileCases: SmileCase[];
+  /** Non-crashing warning message when browser localStorage hits a quota limit. */
+  storageWarning: string | null;
+  /** Dismiss the active storage quota warning toast/banner. */
+  dismissStorageWarning: () => void;
   /** Unread count badge for the Review Shield inbox. */
   unreadFeedbackCount: number;
   /** Update live queue fields (clamps waiting count and wait minutes safely). */
@@ -108,6 +123,17 @@ export interface ClinicStoreContextValue {
   deleteFeedback: (id: string) => void;
   /** Record a zero-API WhatsApp quick-send action (keeps the last 10). */
   addQuickSendLogEntry: (entry: Omit<QuickSendLogEntry, "id" | "createdAt">) => void;
+  /** Add a new Before/After Smile Gallery case (max 6 enforced). */
+  addSmileCase: (input: NewSmileCaseInput) => SmileCase | null;
+  /** Update an existing Before/After Smile Gallery case. */
+  updateSmileCase: (
+    id: string,
+    patch: Partial<Omit<SmileCase, "id">>,
+  ) => void;
+  /** Remove a Before/After Smile Gallery case by id. */
+  deleteSmileCase: (id: string) => void;
+  /** Toggle or explicitly set visibility of the Smile Gallery on `/`. */
+  toggleSmileGallery: (enabled?: boolean) => void;
   /** Restore seeded defaults and sync all open tabs immediately. */
   resetDemoData: () => void;
 }
@@ -143,24 +169,24 @@ function hydrateOnce(): ClinicStoreState {
   return memoryState;
 }
 
-function commitState(next: ClinicStoreState): void {
+function commitState(next: ClinicStoreState): ClinicStoreSaveResult {
   memoryState = next;
   hasHydratedFromAdapter = true;
-  activeAdapter.save(next);
+  const result = activeAdapter.save(next);
   notifyListeners();
+  return result ?? { ok: true };
 }
 
 function updateState(
   updater: (prev: ClinicStoreState) => ClinicStoreState,
-): ClinicStoreState {
+): ClinicStoreSaveResult {
   const prev = hydrateOnce();
   const updated = updater(prev);
   const stamped: ClinicStoreState = {
     ...updated,
     updatedAt: new Date().toISOString(),
   };
-  commitState(stamped);
-  return stamped;
+  return commitState(stamped);
 }
 
 function subscribeStore(listener: () => void): () => void {
@@ -215,82 +241,102 @@ export function ClinicStoreProvider({
     getClientSnapshot,
     getServerSnapshot,
   );
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+
+  const dismissStorageWarning = useCallback(() => {
+    setStorageWarning(null);
+  }, []);
+
+  const applySaveOutcome = useCallback((result: ClinicStoreSaveResult) => {
+    if (!result.ok) {
+      setStorageWarning(result.message);
+    } else {
+      setStorageWarning(null);
+    }
+  }, []);
+
+  const runUpdate = useCallback(
+    (updater: (prev: ClinicStoreState) => ClinicStoreState) => {
+      applySaveOutcome(updateState(updater));
+    },
+    [applySaveOutcome],
+  );
 
   const updateLiveQueue = useCallback((patch: Partial<LiveQueueState>) => {
-    updateState((prev) => ({
+    runUpdate((prev) => ({
       ...prev,
       liveQueue: applyLiveQueuePatch(prev.liveQueue, patch),
     }));
-  }, []);
+  }, [runUpdate]);
 
   const applyQueuePreset = useCallback((presetId: QueuePresetId) => {
     const preset = QUEUE_PRESETS[presetId];
-    updateState((prev) => ({
+    runUpdate((prev) => ({
       ...prev,
       liveQueue: applyLiveQueuePatch(prev.liveQueue, { ...preset.patch }),
     }));
-  }, []);
+  }, [runUpdate]);
 
   const updateCompliance = useCallback(
     (patch: Partial<ClinicComplianceSettings>) => {
-      updateState((prev) => ({
+      runUpdate((prev) => ({
         ...prev,
         compliance: applyCompliancePatch(prev.compliance, patch),
       }));
     },
-    [],
+    [runUpdate],
   );
 
   const updateQueueSchedule = useCallback(
     (patch: Partial<QueueScheduleSettings>) => {
-      updateState((prev) => ({
+      runUpdate((prev) => ({
         ...prev,
         queueSchedule: applyQueueSchedulePatch(prev.queueSchedule, patch),
       }));
     },
-    [],
+    [runUpdate],
   );
 
   const updateProfile = useCallback((patch: Partial<ClinicProfile>) => {
-    updateState((prev) => ({
+    runUpdate((prev) => ({
       ...prev,
       profile: applyProfilePatch(prev.profile, patch),
     }));
-  }, []);
+  }, [runUpdate]);
 
   const updateSlotAvailability = useCallback(
     (slotId: string, availability: SlotAvailability) => {
       if (!isValidSlotAvailability(availability)) return;
-      updateState((prev) => ({
+      runUpdate((prev) => ({
         ...prev,
         slots: prev.slots.map((slot) =>
           slot.id === slotId ? { ...slot, availability } : slot,
         ),
       }));
     },
-    [],
+    [runUpdate],
   );
 
   const updateProcedure = useCallback(
     (id: string, patch: Partial<Omit<ClinicProcedure, "id">>) => {
-      updateState((prev) => ({
+      runUpdate((prev) => ({
         ...prev,
         procedures: prev.procedures.map((proc) =>
           proc.id === id ? applyProcedurePatch(proc, patch) : proc,
         ),
       }));
     },
-    [],
+    [runUpdate],
   );
 
   const toggleProcedureVisibility = useCallback((id: string) => {
-    updateState((prev) => ({
+    runUpdate((prev) => ({
       ...prev,
       procedures: prev.procedures.map((proc) =>
         proc.id === id ? { ...proc, visible: !proc.visible } : proc,
       ),
     }));
-  }, []);
+  }, [runUpdate]);
 
   const addProcedure = useCallback(
     (input: NewProcedureInput): ClinicProcedure => {
@@ -339,7 +385,7 @@ export function ClinicStoreProvider({
         visible: typeof input.visible === "boolean" ? input.visible : true,
       };
 
-      updateState((prev) => ({
+      runUpdate((prev) => ({
         ...prev,
         procedures:
           prev.procedures.length >= STORE_LIMITS.maxProcedures
@@ -349,15 +395,15 @@ export function ClinicStoreProvider({
 
       return procedure;
     },
-    [],
+    [runUpdate],
   );
 
   const deleteProcedure = useCallback((id: string) => {
-    updateState((prev) => ({
+    runUpdate((prev) => ({
       ...prev,
       procedures: prev.procedures.filter((proc) => proc.id !== id),
     }));
-  }, []);
+  }, [runUpdate]);
 
   const addAppointment = useCallback(
     (input: NewAppointmentInput): AppointmentRecord => {
@@ -415,7 +461,7 @@ export function ClinicStoreProvider({
         createdAt: new Date().toISOString(),
       };
 
-      updateState((prev) => ({
+      runUpdate((prev) => ({
         ...prev,
         appointments: [record, ...prev.appointments].slice(
           0,
@@ -425,28 +471,28 @@ export function ClinicStoreProvider({
 
       return record;
     },
-    [],
+    [runUpdate],
   );
 
   const updateAppointmentStatus = useCallback(
     (id: string, status: AppointmentStatus) => {
       if (!isValidAppointmentStatus(status)) return;
-      updateState((prev) => ({
+      runUpdate((prev) => ({
         ...prev,
         appointments: prev.appointments.map((apt) =>
           apt.id === id ? { ...apt, status } : apt,
         ),
       }));
     },
-    [],
+    [runUpdate],
   );
 
   const deleteAppointment = useCallback((id: string) => {
-    updateState((prev) => ({
+    runUpdate((prev) => ({
       ...prev,
       appointments: prev.appointments.filter((apt) => apt.id !== id),
     }));
-  }, []);
+  }, [runUpdate]);
 
   const addPrivateFeedback = useCallback(
     (input: NewPrivateFeedbackInput): PrivateFeedback => {
@@ -467,7 +513,7 @@ export function ClinicStoreProvider({
         status: "unread",
       };
 
-      updateState((prev) => ({
+      runUpdate((prev) => ({
         ...prev,
         privateFeedbacks: [
           record,
@@ -477,11 +523,11 @@ export function ClinicStoreProvider({
 
       return record;
     },
-    [],
+    [runUpdate],
   );
 
   const toggleFeedbackStatus = useCallback((id: string) => {
-    updateState((prev) => ({
+    runUpdate((prev) => ({
       ...prev,
       privateFeedbacks: prev.privateFeedbacks.map((fb) =>
         fb.id === id
@@ -489,14 +535,14 @@ export function ClinicStoreProvider({
           : fb,
       ),
     }));
-  }, []);
+  }, [runUpdate]);
 
   const deleteFeedback = useCallback((id: string) => {
-    updateState((prev) => ({
+    runUpdate((prev) => ({
       ...prev,
       privateFeedbacks: prev.privateFeedbacks.filter((fb) => fb.id !== id),
     }));
-  }, []);
+  }, [runUpdate]);
 
   const addQuickSendLogEntry = useCallback(
     (entry: Omit<QuickSendLogEntry, "id" | "createdAt">) => {
@@ -513,7 +559,7 @@ export function ClinicStoreProvider({
         createdAt: new Date().toISOString(),
       };
 
-      updateState((prev) => ({
+      runUpdate((prev) => ({
         ...prev,
         quickSendLog: [record, ...prev.quickSendLog].slice(
           0,
@@ -521,12 +567,101 @@ export function ClinicStoreProvider({
         ),
       }));
     },
-    [],
+    [runUpdate],
+  );
+
+  const addSmileCase = useCallback(
+    (input: NewSmileCaseInput): SmileCase | null => {
+      const current = hydrateOnce();
+      if (current.smileCases.length >= STORE_LIMITS.maxSmileCases) {
+        return null;
+      }
+      if (
+        !isSafeStoredSmileImage(input.beforeImage) ||
+        !isSafeStoredSmileImage(input.afterImage)
+      ) {
+        return null;
+      }
+      const beforeImage = input.beforeImage.trim();
+      const afterImage = input.afterImage.trim();
+      const title =
+        sanitizeStoredText(input.title, STORE_LIMITS.smileTitle) ||
+        "Clinical Case";
+      const record: SmileCase = {
+        id: createStoreId("smile"),
+        title,
+        treatmentCategory:
+          sanitizeStoredText(
+            input.treatmentCategory,
+            STORE_LIMITS.smileCategory,
+          ) || "Dental Implants",
+        durationLabel:
+          sanitizeStoredText(input.durationLabel, STORE_LIMITS.smileDuration) ||
+          "2 Visits",
+        clinicalNote: sanitizeMessageText(
+          input.clinicalNote,
+          STORE_LIMITS.smileNote,
+        ),
+        beforeImage,
+        afterImage,
+        isDemoCase:
+          typeof input.isDemoCase === "boolean"
+            ? input.isDemoCase
+            : isTrustedDemoSmileImage(beforeImage) &&
+              isTrustedDemoSmileImage(afterImage),
+      };
+
+      runUpdate((prev) => ({
+        ...prev,
+        smileCases:
+          prev.smileCases.length >= STORE_LIMITS.maxSmileCases
+            ? prev.smileCases
+            : [...prev.smileCases, record],
+      }));
+
+      return record;
+    },
+    [runUpdate],
+  );
+
+  const updateSmileCase = useCallback(
+    (id: string, patch: Partial<Omit<SmileCase, "id">>) => {
+      runUpdate((prev) => ({
+        ...prev,
+        smileCases: prev.smileCases.map((item) =>
+          item.id === id ? applySmileCasePatch(item, patch) : item,
+        ),
+      }));
+    },
+    [runUpdate],
+  );
+
+  const deleteSmileCase = useCallback(
+    (id: string) => {
+      runUpdate((prev) => ({
+        ...prev,
+        smileCases: prev.smileCases.filter((item) => item.id !== id),
+      }));
+    },
+    [runUpdate],
+  );
+
+  const toggleSmileGallery = useCallback(
+    (enabled?: boolean) => {
+      runUpdate((prev) => ({
+        ...prev,
+        smileGalleryEnabled:
+          typeof enabled === "boolean" ? enabled : !prev.smileGalleryEnabled,
+      }));
+    },
+    [runUpdate],
   );
 
   const resetDemoData = useCallback(() => {
-    commitState(cloneDefaultClinicStore(new Date().toISOString()));
-  }, []);
+    applySaveOutcome(
+      commitState(cloneDefaultClinicStore(new Date().toISOString())),
+    );
+  }, [applySaveOutcome]);
 
   const unreadFeedbackCount = useMemo(
     () =>
@@ -549,6 +684,10 @@ export function ClinicStoreProvider({
       queueSchedule: state.queueSchedule,
       privateFeedbacks: state.privateFeedbacks,
       quickSendLog: state.quickSendLog,
+      smileGalleryEnabled: state.smileGalleryEnabled,
+      smileCases: state.smileCases,
+      storageWarning,
+      dismissStorageWarning,
       unreadFeedbackCount,
       updateLiveQueue,
       applyQueuePreset,
@@ -567,10 +706,16 @@ export function ClinicStoreProvider({
       toggleFeedbackStatus,
       deleteFeedback,
       addQuickSendLogEntry,
+      addSmileCase,
+      updateSmileCase,
+      deleteSmileCase,
+      toggleSmileGallery,
       resetDemoData,
     }),
     [
       state,
+      storageWarning,
+      dismissStorageWarning,
       unreadFeedbackCount,
       updateLiveQueue,
       applyQueuePreset,
@@ -589,6 +734,10 @@ export function ClinicStoreProvider({
       toggleFeedbackStatus,
       deleteFeedback,
       addQuickSendLogEntry,
+      addSmileCase,
+      updateSmileCase,
+      deleteSmileCase,
+      toggleSmileGallery,
       resetDemoData,
     ],
   );

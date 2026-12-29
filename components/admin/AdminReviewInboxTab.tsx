@@ -185,7 +185,7 @@ export function AdminReviewInboxTab() {
               transition={SPRING.pop}
               className={`spatial-focus relative inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors`}
               style={{
-                backgroundColor: isActive
+                background: isActive
                   ? "var(--grad-brand)"
                   : "var(--surface-inset-bg)",
                 color: isActive ? "#FFFFFF" : "var(--text-secondary)",

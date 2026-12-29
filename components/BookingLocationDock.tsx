@@ -96,21 +96,31 @@ export interface BookingLocationDockProps {
 function DharampethStreetMap({
   accentHex,
   clinicName,
+  locationShort,
+  address,
+  mapsHref,
   isLight,
   reduced,
 }: {
   accentHex: string;
   clinicName: string;
+  locationShort: string;
+  address: string;
+  mapsHref: string;
   isLight: boolean;
   reduced: boolean;
 }) {
+  const shortLocality = (locationShort.split(",")[0] ?? locationShort)
+    .trim()
+    .toUpperCase()
+    .slice(0, 18);
   return (
     <div className="spatial-stage relative overflow-hidden rounded-[18px]">
       <svg
         viewBox="0 0 560 340"
         className="block h-[240px] w-full sm:h-[290px] lg:h-[320px]"
         role="img"
-        aria-label="Minimal architectural street map pinpointing Aarogya Dental at Plot 14 near Shankar Nagar Square, Dharampeth, Nagpur"
+        aria-label={`Minimal architectural street map pinpointing ${clinicName} at ${address}`}
       >
         {/* Urban parcel blocks with soft multi-hue tonal shading */}
         <g>
@@ -306,7 +316,7 @@ function DharampethStreetMap({
             fontSize={8.5}
             fontWeight={600}
           >
-            PLOT 14 • DHARAMPETH
+            {shortLocality || "STUDIO LOCATION"}
           </text>
         </g>
       </svg>
@@ -327,7 +337,7 @@ function DharampethStreetMap({
         </span>
 
         <a
-          href={STUDIO_LOCATION.mapsHref}
+          href={mapsHref}
           target="_blank"
           rel="noopener noreferrer"
           className="glass-2 spatial-focus pointer-events-auto inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-semibold transition-transform hover:scale-[1.02]"
@@ -1280,7 +1290,9 @@ export function BookingLocationDock({
                 className="text-[24px] font-semibold leading-[1.15] tracking-[-0.025em] sm:text-[30px]"
                 style={{ color: "var(--text-primary)" }}
               >
-                {STUDIO_LOCATION.heading}
+                Find Us in{" "}
+                {(profile.locationShort.split(",")[0] ?? "").trim() ||
+                  profile.locationShort}
               </h2>
             </div>
 
@@ -1411,6 +1423,9 @@ export function BookingLocationDock({
             <DharampethStreetMap
               accentHex={accentHex}
               clinicName={profile.clinicName}
+              locationShort={profile.locationShort}
+              address={profile.address}
+              mapsHref={profile.googleMapsUrl || STUDIO_LOCATION.mapsHref}
               isLight={isLight}
               reduced={reduced}
             />

@@ -271,7 +271,7 @@ export function SpatialHero({
                 className="font-mono text-[10px] font-semibold uppercase tracking-[0.09em] sm:text-[11px]"
                 style={{ color: "var(--text-primary)" }}
               >
-                Dharampeth, Nagpur &bull;{" "}
+                {profile.locationShort} &bull;{" "}
                 <span style={{ color: "var(--accent-amber)" }}>4.9</span>{" "}
                 Google Rating (240+ Reviews)
               </span>
