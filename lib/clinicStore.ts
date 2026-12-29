@@ -146,9 +146,21 @@ export interface ClinicComplianceSettings {
   rateCardPriceMode: RateCardPriceMode;
 }
 
+/** Explicit 3-way OPD schedule override modes controlled from /admin. */
+export const OPD_OVERRIDE_MODES = [
+  "auto",
+  "force_open",
+  "force_closed",
+] as const;
+
+/** Union of valid OPD schedule override modes. */
+export type OpdOverrideMode = (typeof OPD_OVERRIDE_MODES)[number];
+
 /** IST OPD auto-schedule settings powering the Smart Live Queue fallback. */
 export interface QueueScheduleSettings {
-  /** Automatically show a "Clinic Closed • Book Tomorrow" fallback outside OPD hours. */
+  /** Explicit 3-way status override: follow IST schedule, force live queue, or force closed. */
+  overrideMode: OpdOverrideMode;
+  /** Legacy flag kept synced with `overrideMode === "auto"` for snapshot compatibility. */
   autoOpdSchedule: boolean;
   /** Morning OPD start time, 24h "HH:MM". */
   morningStart: string;
@@ -208,6 +220,7 @@ export const DEFAULT_COMPLIANCE_SETTINGS: ClinicComplianceSettings = {
 
 /** Default IST OPD auto-schedule settings. */
 export const DEFAULT_QUEUE_SCHEDULE: QueueScheduleSettings = {
+  overrideMode: "auto",
   autoOpdSchedule: true,
   morningStart: "10:00",
   morningEnd: "14:00",
@@ -486,6 +499,7 @@ const VALID_CATEGORIES = new Set<Exclude<RateCategory, "all">>([
   "restorative",
   "implants",
 ]);
+const VALID_OPD_OVERRIDE_MODES = new Set<OpdOverrideMode>(OPD_OVERRIDE_MODES);
 
 /** Default Google Maps directions link for the Aarogya Dharampeth studio. */
 const DEFAULT_GOOGLE_MAPS_URL =
@@ -861,6 +875,16 @@ export function isValidRateCardPriceMode(
   );
 }
 
+/** Runtime type guard for explicit 3-way OPD schedule override modes. */
+export function isValidOpdOverrideMode(
+  value: unknown,
+): value is OpdOverrideMode {
+  return (
+    typeof value === "string" &&
+    VALID_OPD_OVERRIDE_MODES.has(value as OpdOverrideMode)
+  );
+}
+
 /** Runtime type guard for rate card procedure categories. */
 export function isValidProcedureCategory(
   value: unknown,
@@ -953,7 +977,7 @@ export function applyLiveQueuePatch(
   };
 }
 
-const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 /** Parse a 24h "HH:MM" string into minutes-from-midnight, or null when invalid. */
 function parseOpdTime(value: string): number | null {
@@ -982,14 +1006,28 @@ export function applyCompliancePatch(
   };
 }
 
-/** Merge a partial queue schedule update with time validation and day clamping. */
+/** Merge a partial queue schedule update with enum allowlisting, time validation, and day clamping. */
 export function applyQueueSchedulePatch(
   prev: QueueScheduleSettings,
   patch: Partial<QueueScheduleSettings>,
 ): QueueScheduleSettings {
   if (!isRecord(patch)) return prev;
+  const modeRaw = getOwn(patch, "overrideMode");
   const autoRaw = getOwn(patch, "autoOpdSchedule");
   const closedRaw = getOwn(patch, "closedDays");
+
+  let overrideMode: OpdOverrideMode = prev.overrideMode;
+  let autoOpdSchedule: boolean = prev.autoOpdSchedule;
+
+  if (modeRaw !== undefined) {
+    if (isValidOpdOverrideMode(modeRaw)) {
+      overrideMode = modeRaw;
+      autoOpdSchedule = modeRaw === "auto";
+    }
+  } else if (typeof autoRaw === "boolean") {
+    autoOpdSchedule = autoRaw;
+    overrideMode = autoRaw ? "auto" : "force_open";
+  }
 
   const pickTime = (
     key: "morningStart" | "morningEnd" | "eveningStart" | "eveningEnd",
@@ -1012,8 +1050,8 @@ export function applyQueueSchedulePatch(
   }
 
   return {
-    autoOpdSchedule:
-      typeof autoRaw === "boolean" ? autoRaw : prev.autoOpdSchedule,
+    overrideMode,
+    autoOpdSchedule,
     morningStart: pickTime("morningStart", prev.morningStart),
     morningEnd: pickTime("morningEnd", prev.morningEnd),
     eveningStart: pickTime("eveningStart", prev.eveningStart),
@@ -1223,8 +1261,20 @@ function normalizeQueueSchedule(
   if (!isRecord(value)) {
     return { ...def, closedDays: [...def.closedDays] };
   }
+  const modeRaw = getOwn(value, "overrideMode");
   const autoRaw = getOwn(value, "autoOpdSchedule");
   const closedRaw = getOwn(value, "closedDays");
+
+  let overrideMode: OpdOverrideMode;
+  let autoOpdSchedule: boolean;
+  if (isValidOpdOverrideMode(modeRaw)) {
+    overrideMode = modeRaw;
+    autoOpdSchedule = modeRaw === "auto";
+  } else {
+    autoOpdSchedule =
+      typeof autoRaw === "boolean" ? autoRaw : def.autoOpdSchedule;
+    overrideMode = autoOpdSchedule ? "auto" : "force_open";
+  }
 
   const pickTime = (key: string, fallback: string): string => {
     const raw = getOwn(value, key);
@@ -1246,8 +1296,8 @@ function normalizeQueueSchedule(
   }
 
   return {
-    autoOpdSchedule:
-      typeof autoRaw === "boolean" ? autoRaw : def.autoOpdSchedule,
+    overrideMode,
+    autoOpdSchedule,
     morningStart: pickTime("morningStart", def.morningStart),
     morningEnd: pickTime("morningEnd", def.morningEnd),
     eveningStart: pickTime("eveningStart", def.eveningStart),

@@ -21,6 +21,7 @@ import {
 import Link from "next/link";
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -56,9 +57,11 @@ import {
 } from "@/lib/clinicStore";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
 import {
+  OPD_BOOK_INTENT_EVENT,
   evaluateOpdQueue,
   findNextOpenDay,
   nextOpenDateLabel,
+  type OpdBookIntentDetail,
 } from "@/lib/opdTime";
 import { isSafeWhatsAppUrl } from "@/lib/security";
 import { TREATMENTS_SEO } from "@/lib/treatmentsSeo";
@@ -399,37 +402,101 @@ export function BookingLocationDock({
   );
 
   const [userDateIndex, setUserDateIndex] = useState<number | null>(null);
+  const [userSlotId, setUserSlotId] = useState<string | null>(null);
 
-  // Smart Live Queue OPD fallback: when auto schedule is on and the clinic is
-  // currently closed (IST), the booking date picker auto-selects the next
-  // open date (skipping configured closed days) unless the user picked one.
+  // Smart Live Queue OPD date/slot alignment:
+  // - pre_open / open / force_open -> Today (index 0)
+  // - break -> Today (index 0) with Evening slots pre-selected
+  // - after_hours / weekly_off / force_closed -> next open weekday
   const istNow = useIstClock();
   const opdSnapshot = useMemo(
     () => evaluateOpdQueue(queueSchedule, istNow),
     [queueSchedule, istNow],
   );
-  const opdClosed = opdSnapshot.isClosed;
+  const opdNeedsNextOpenDay = opdSnapshot.bookingTarget === "next_open_day";
   const opdAutoIndex = useMemo(() => {
-    if (!opdClosed || dateOptions.length === 0) return null;
+    if (!opdNeedsNextOpenDay || dateOptions.length === 0) return null;
     // Map the next-open weekday (strictly after today) to the first matching
-    // index within the 5 available date options.
+    // index >= 1 within the 5 available date options.
     const nextWeekday = findNextOpenDay(queueSchedule.closedDays, istNow);
-    const targetIndex = dateOptions.findIndex((item) => {
+    const targetIndex = dateOptions.findIndex((item, idx) => {
+      if (idx === 0) return false;
       const [year, month, day] = item.key.split("-").map(Number);
       const candidate = new Date(year, month - 1, day);
       return candidate.getDay() === nextWeekday;
     });
     return targetIndex > 0 ? targetIndex : null;
-  }, [opdClosed, dateOptions, queueSchedule.closedDays, istNow]);
+  }, [opdNeedsNextOpenDay, dateOptions, queueSchedule.closedDays, istNow]);
   const opdAutoLabel = useMemo(
     () =>
-      opdClosed && opdAutoIndex !== null
+      opdNeedsNextOpenDay && opdAutoIndex !== null
         ? nextOpenDateLabel(queueSchedule.closedDays, istNow)
         : null,
-    [opdClosed, opdAutoIndex, queueSchedule.closedDays, istNow],
+    [opdNeedsNextOpenDay, opdAutoIndex, queueSchedule.closedDays, istNow],
   );
 
+  // Clicking the header schedule pill BOOK CTA resets manual overrides so the
+  // exact phase target (Today, Today Evening, or next open weekday) is active.
+  useEffect(() => {
+    const handleBookIntent = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const detail = event.detail as Partial<OpdBookIntentDetail> | null;
+      if (
+        !detail ||
+        (detail.target !== "today" && detail.target !== "next_open_day")
+      ) {
+        return;
+      }
+      setUserDateIndex(null);
+      if (
+        detail.preferredPeriod === "Evening" ||
+        detail.preferredPeriod === "Morning"
+      ) {
+        setUserSlotId(null);
+      }
+    };
+    window.addEventListener(OPD_BOOK_INTENT_EVENT, handleBookIntent);
+    return () => {
+      window.removeEventListener(OPD_BOOK_INTENT_EVENT, handleBookIntent);
+    };
+  }, []);
+
   const selectedDateIndex = userDateIndex ?? (opdAutoIndex ?? 0);
+  const dateHintBadge = useMemo(() => {
+    if (userDateIndex !== null) return null;
+    if (opdAutoIndex !== null && opdAutoLabel) {
+      return {
+        key: "opd-autoselect-next",
+        text: `Auto-set to ${opdAutoLabel}`,
+        bg: "var(--cat-rest-bg)",
+        color: isLight ? LIGHT_EMERALD_TEXT : DARK_EMERALD_TEXT,
+      };
+    }
+    if (opdSnapshot.phase === "pre_open" && opdSnapshot.bannerLabel) {
+      return {
+        key: "opd-autoselect-preopen",
+        text: opdSnapshot.bannerLabel,
+        bg: isLight ? "rgba(14, 165, 233, 0.12)" : "rgba(14, 165, 233, 0.18)",
+        color: isLight ? LIGHT_PRIMARY : DARK_PRIMARY,
+      };
+    }
+    if (opdSnapshot.phase === "break") {
+      return {
+        key: "opd-autoselect-break",
+        text: "Today • Evening slots",
+        bg: isLight ? "rgba(245, 158, 11, 0.14)" : "rgba(245, 158, 11, 0.18)",
+        color: isLight ? LIGHT_AMBER_TEXT : DARK_AMBER_TEXT,
+      };
+    }
+    return null;
+  }, [
+    userDateIndex,
+    opdAutoIndex,
+    opdAutoLabel,
+    opdSnapshot.phase,
+    opdSnapshot.bannerLabel,
+    isLight,
+  ]);
 
   const handleOpdDateSelect = useCallback(
     (index: number) => {
@@ -450,7 +517,6 @@ export function BookingLocationDock({
     useState<BookingTreatment | null>(null);
   const treatment: BookingTreatment =
     selectedTreatment ?? urlTreatment ?? initialTreatment;
-  const [slotId, setSlotId] = useState<string>("m-1030");
   const [patientName, setPatientName] = useState<string>("");
   const [patientPhone, setPatientPhone] = useState<string>("");
   const [nameError, setNameError] = useState<string | null>(null);
@@ -474,10 +540,23 @@ export function BookingLocationDock({
   const hasOpenSlot = openSlots.length > 0;
   const activeDate = dateOptions[selectedDateIndex] ?? null;
   const activeSlot = useMemo(() => {
-    const requested = slots.find((item) => item.id === slotId);
-    if (requested && requested.availability !== "Full") return requested;
+    if (userSlotId) {
+      const requested = slots.find((item) => item.id === userSlotId);
+      if (requested && requested.availability !== "Full") return requested;
+    }
+    if (
+      opdSnapshot.phase === "break" &&
+      opdSnapshot.preferredPeriod === "Evening"
+    ) {
+      const eveningOpen = openSlots.find((item) => item.period === "Evening");
+      if (eveningOpen) return eveningOpen;
+    }
+    const defaultMorning = slots.find((item) => item.id === "m-1030");
+    if (defaultMorning && defaultMorning.availability !== "Full") {
+      return defaultMorning;
+    }
     return openSlots[0] ?? slots[0];
-  }, [slots, openSlots, slotId]);
+  }, [slots, openSlots, userSlotId, opdSnapshot.phase, opdSnapshot.preferredPeriod]);
   const dateSummaryText =
     activeDate?.summaryLabel ?? SSR_DATE_PILL_LABELS[selectedDateIndex];
   const patientCountLabel =
@@ -720,11 +799,9 @@ export function BookingLocationDock({
                         {dateSummaryText}
                       </p>
                       <AnimatePresence initial={false}>
-                        {userDateIndex === null &&
-                        opdAutoIndex !== null &&
-                        opdAutoLabel ? (
+                        {dateHintBadge ? (
                           <motion.span
-                            key="opd-autoselect-hint"
+                            key={dateHintBadge.key}
                             initial={reduced ? false : { opacity: 0, y: -2 }}
                             animate={{ opacity: 1, y: 0 }}
                             exit={reduced ? undefined : { opacity: 0 }}
@@ -733,8 +810,8 @@ export function BookingLocationDock({
                             }
                             className="mt-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em]"
                             style={{
-                              backgroundColor: "var(--cat-rest-bg)",
-                              color: emeraldTextHex,
+                              backgroundColor: dateHintBadge.bg,
+                              color: dateHintBadge.color,
                             }}
                           >
                             <CalendarCheck2
@@ -742,7 +819,7 @@ export function BookingLocationDock({
                               strokeWidth={2.3}
                               aria-hidden="true"
                             />
-                            <span>Auto-set to {opdAutoLabel}</span>
+                            <span>{dateHintBadge.text}</span>
                           </motion.span>
                         ) : null}
                       </AnimatePresence>
@@ -956,7 +1033,7 @@ export function BookingLocationDock({
                                 type="button"
                                 aria-pressed={isActive}
                                 disabled={isFull}
-                                onClick={() => setSlotId(slot.id)}
+                                onClick={() => setUserSlotId(slot.id)}
                                 whileTap={
                                   reduced || isFull ? undefined : { scale: 0.97 }
                                 }

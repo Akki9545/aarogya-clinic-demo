@@ -4,7 +4,9 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
   ArrowRight,
+  Ban,
   CalendarCheck2,
+  CalendarClock,
   CheckCircle2,
   Clock,
   Gauge,
@@ -21,12 +23,14 @@ import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { PulseBars } from "@/components/MotionPrimitives";
 import { useTheme } from "@/components/ThemeProvider";
 import {
+  OPD_OVERRIDE_MODES,
   QUEUE_PRESETS,
   QUEUE_PRESET_IDS,
   QUEUE_STATUS_PRESETS,
-  STORE_LIMITS,
   formatLiveQueueText,
   getQueueTone,
+  STORE_LIMITS,
+  type OpdOverrideMode,
   type QueuePresetId,
 } from "@/lib/clinicStore";
 import { INSTANT, SPRING } from "@/lib/motion";
@@ -47,6 +51,43 @@ const PRESET_ICONS: Record<QueuePresetId, LucideIcon> = {
   normal: Users,
   busy: Gauge,
 };
+
+const OPD_MODE_OPTIONS: ReadonlyArray<{
+  value: OpdOverrideMode;
+  label: string;
+  description: string;
+  icon: LucideIcon;
+  gradient: string;
+  glow: string;
+}> = [
+  {
+    value: "auto",
+    label: "Auto (IST Schedule)",
+    description:
+      "Follows your configured IST timings and weekly off days automatically.",
+    icon: CalendarClock,
+    gradient: "var(--grad-brand)",
+    glow: "0 8px 20px -8px rgba(14, 165, 233, 0.55)",
+  },
+  {
+    value: "force_open",
+    label: "Force Open (Live Queue)",
+    description:
+      "Overrides closed hours immediately so the live queue can be demoed or extended anytime.",
+    icon: Radio,
+    gradient: "var(--grad-emerald)",
+    glow: "0 8px 20px -8px rgba(16, 185, 129, 0.55)",
+  },
+  {
+    value: "force_closed",
+    label: "Force Closed",
+    description:
+      "Immediately marks the clinic closed on the main site for emergencies or holidays.",
+    icon: Ban,
+    gradient: "linear-gradient(135deg, #F43F5E 0%, #E11D48 100%)",
+    glow: "0 8px 20px -8px rgba(244, 63, 94, 0.55)",
+  },
+];
 
 /**
  * Admin Overview tab: tactile big `- / +` steppers for live waiting patients
@@ -81,8 +122,23 @@ export function AdminOverviewTab({
       QUEUE_PRESETS[id].patch.waitingPatients === liveQueue.waitingPatients,
   );
 
-  const queueTone = getQueueTone(liveQueue.statusLabel);
-  const queueText = formatLiveQueueText(liveQueue);
+  const activeOverrideMode = opdSnapshot.overrideMode;
+  const activeModeOption =
+    OPD_MODE_OPTIONS.find((item) => item.value === activeOverrideMode) ??
+    OPD_MODE_OPTIONS[0];
+  const showsScheduleBanner =
+    opdSnapshot.showsScheduleBanner && Boolean(opdSnapshot.bannerLabel);
+  const queueTone = showsScheduleBanner
+    ? opdSnapshot.bannerTone === "upcoming"
+      ? "upcoming"
+      : opdSnapshot.bannerTone === "break"
+        ? "busy"
+        : "closed"
+    : getQueueTone(liveQueue.statusLabel);
+  const queueText =
+    showsScheduleBanner && opdSnapshot.bannerLabel
+      ? opdSnapshot.bannerLabel
+      : formatLiveQueueText(liveQueue);
 
   const pulseAccent =
     queueTone === "closed"
@@ -93,9 +149,58 @@ export function AdminOverviewTab({
         ? isLight
           ? "#D97706"
           : "#FBBF24"
-        : isLight
-          ? "#059669"
-          : "#10B981";
+        : queueTone === "upcoming"
+          ? isLight
+            ? "#0284C7"
+            : "#38BDF8"
+          : isLight
+            ? "#059669"
+            : "#10B981";
+
+  const statusBadge =
+    opdSnapshot.phase === "force_open"
+      ? {
+          label: "Forced Open",
+          bg: "var(--cat-rest-bg)",
+          color: isLight ? "#047857" : "#6EE7B7",
+        }
+      : opdSnapshot.phase === "force_closed"
+        ? {
+            label: "Forced Closed",
+            bg: "rgba(244, 63, 94, 0.14)",
+            color: isLight ? "#E11D48" : "#FB7185",
+          }
+        : opdSnapshot.phase === "pre_open"
+          ? {
+              label: "Auto • Pre-Open",
+              bg: "var(--cat-diag-bg)",
+              color: "var(--cat-diag-text)",
+            }
+          : opdSnapshot.phase === "break"
+            ? {
+                label: "Auto • Break",
+                bg: isLight
+                  ? "rgba(245, 158, 11, 0.14)"
+                  : "rgba(245, 158, 11, 0.18)",
+                color: isLight ? "#B45309" : "#FBBF24",
+              }
+            : opdSnapshot.phase === "weekly_off"
+              ? {
+                  label: "Auto • Weekly Off",
+                  bg: "rgba(244, 63, 94, 0.14)",
+                  color: isLight ? "#E11D48" : "#FB7185",
+                }
+              : opdSnapshot.phase === "after_hours"
+                ? {
+                    label: "Auto • Closed",
+                    bg: "rgba(244, 63, 94, 0.14)",
+                    color: isLight ? "#E11D48" : "#FB7185",
+                  }
+                : {
+                    label: "Auto • Live",
+                    bg: "var(--cat-rest-bg)",
+                    color: isLight ? "#047857" : "#6EE7B7",
+                  };
 
   const kpis = useMemo(() => {
     let confirmed = 0;
@@ -173,25 +278,53 @@ export function AdminOverviewTab({
                       ? "rgba(255,255,255,0.9)"
                       : "rgba(251,191,36,0.42)",
                   }
-                : undefined
+                : queueTone === "upcoming"
+                  ? {
+                      backgroundColor: isLight
+                        ? "rgba(14,165,233,0.12)"
+                        : "rgba(14,165,233,0.18)",
+                      borderTopColor: isLight
+                        ? "rgba(255,255,255,0.92)"
+                        : "rgba(56,189,248,0.42)",
+                    }
+                  : undefined
           }
           role="status"
           aria-live="polite"
         >
-          <PulseBars
-            active={queueTone === "open"}
-            level={queueTone === "busy" ? 0.56 : 0.84}
-            height={14}
-            bars={5}
-            accent={pulseAccent}
-            className="w-9 shrink-0"
-          />
+          {showsScheduleBanner ? (
+            <span
+              className="grid h-4 w-4 shrink-0 place-items-center"
+              style={{ color: pulseAccent }}
+              aria-hidden="true"
+            >
+              <Clock size={14} strokeWidth={2.2} />
+            </span>
+          ) : (
+            <PulseBars
+              active={queueTone === "open"}
+              level={queueTone === "busy" ? 0.56 : 0.84}
+              height={14}
+              bars={5}
+              accent={pulseAccent}
+              className="w-9 shrink-0"
+            />
+          )}
           <span
             className="truncate font-mono text-xs font-semibold tabular-nums"
             style={{ color: "var(--text-primary)" }}
           >
             {queueText}
           </span>
+          {showsScheduleBanner ? (
+            <span
+              className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-[0.08em]"
+              style={{ color: pulseAccent }}
+              aria-hidden="true"
+            >
+              Book
+            </span>
+          ) : null}
         </div>
       </div>
 
@@ -308,35 +441,148 @@ export function AdminOverviewTab({
         </article>
       </div>
 
-      {/* Smart Queue Presets + Auto OPD Schedule (IST) Toggle */}
+      {/* Live Queue & OPD Schedule Card with Explicit 3-Way Status Override */}
       <section
-        aria-labelledby="queue-presets-heading"
-        className="glass-1 flex flex-col gap-4 rounded-[22px] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+        aria-labelledby="opd-schedule-card-heading"
+        className="glass-1 flex flex-col gap-4 rounded-[22px] p-4 sm:p-5"
       >
-        <div className="flex min-w-0 flex-col gap-2.5">
-          <div className="flex items-center gap-2">
+        {/* Top Row: Title + Effective Live Status Badge */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
             <span
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl"
               style={{
                 backgroundColor: "var(--cat-diag-bg)",
                 color: "var(--cat-diag-text)",
               }}
               aria-hidden="true"
             >
-              <Gauge size={15} strokeWidth={2.1} />
+              <CalendarClock size={17} strokeWidth={2.1} />
             </span>
-            <h2
-              id="queue-presets-heading"
-              className="text-sm font-bold tracking-[-0.01em]"
-              style={{ color: "var(--text-primary)" }}
-            >
-              Smart Live Queue Presets
-            </h2>
+            <div>
+              <h2
+                id="opd-schedule-card-heading"
+                className="text-[15px] font-bold tracking-[-0.01em]"
+                style={{ color: "var(--text-primary)" }}
+              >
+                Live Queue &amp; OPD Schedule
+              </h2>
+              <p
+                className="text-xs"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                Override IST hours instantly for demos, extended OPD, or holidays
+              </p>
+            </div>
           </div>
+
+          <span
+            className="shrink-0 rounded-full px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em]"
+            style={{
+              backgroundColor: statusBadge.bg,
+              color: statusBadge.color,
+            }}
+          >
+            {statusBadge.label}
+          </span>
+        </div>
+
+        {/* 3-Way Segmented Control */}
+        <div className="flex flex-col gap-2">
+          <div
+            role="radiogroup"
+            aria-label="OPD schedule override mode"
+            className="grid grid-cols-1 gap-1.5 rounded-2xl p-1.5 sm:grid-cols-3"
+            style={{
+              backgroundColor: "var(--surface-inset-bg)",
+              boxShadow: "var(--surface-inset-shadow)",
+            }}
+          >
+            {OPD_OVERRIDE_MODES.map((modeKey) => {
+              const option =
+                OPD_MODE_OPTIONS.find((item) => item.value === modeKey) ??
+                OPD_MODE_OPTIONS[0];
+              const Icon = option.icon;
+              const active = activeOverrideMode === modeKey;
+              return (
+                <motion.button
+                  key={modeKey}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => updateQueueSchedule({ overrideMode: modeKey })}
+                  whileTap={reduced ? undefined : { scale: 0.98 }}
+                  transition={SPRING.pop}
+                  className="spatial-focus relative flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 py-2 text-center transition-colors"
+                  style={{
+                    color: active ? "#FFFFFF" : "var(--text-secondary)",
+                  }}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="admin-opd-override-pill"
+                      transition={reduced ? INSTANT : SPRING.entrance}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-xl"
+                      style={{
+                        background: option.gradient,
+                        boxShadow: option.glow,
+                      }}
+                    />
+                  ) : null}
+                  <Icon
+                    size={15}
+                    strokeWidth={2.2}
+                    className="relative z-10 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="relative z-10 text-xs font-bold leading-tight">
+                    {option.label}
+                  </span>
+                </motion.button>
+              );
+            })}
+          </div>
+          <p
+            className="text-xs leading-relaxed"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            {activeModeOption.description}
+          </p>
+        </div>
+
+        {/* One-Tap Live Queue Presets */}
+        <div
+          className="flex flex-col gap-2.5 pt-3.5 sm:flex-row sm:items-center sm:justify-between"
+          style={{ borderTop: "1px solid var(--surface-hairline)" }}
+        >
+          <div className="flex flex-col gap-0.5">
+            <div className="flex items-center gap-2">
+              <Gauge
+                size={14}
+                strokeWidth={2.1}
+                style={{ color: "var(--cat-diag-text)" }}
+                aria-hidden="true"
+              />
+              <h3
+                id="queue-presets-heading"
+                className="text-xs font-bold uppercase tracking-[0.08em]"
+                style={{ color: "var(--text-primary)" }}
+              >
+                Smart Live Queue Presets
+              </h3>
+            </div>
+            <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+              {activeOverrideMode === "force_closed"
+                ? "Queue counts stay saved and reappear once switched back to Open or Auto."
+                : "Apply realistic waiting-room counts and wait times in one tap."}
+            </p>
+          </div>
+
           <div
             role="radiogroup"
             aria-label="Apply one-tap queue presets"
-            className="grid grid-cols-3 gap-1.5"
+            className="grid grid-cols-3 gap-1.5 sm:w-[270px] sm:shrink-0"
           >
             {QUEUE_PRESET_IDS.map((presetId) => {
               const preset = QUEUE_PRESETS[presetId];
@@ -372,79 +618,6 @@ export function AdminOverviewTab({
                 </motion.button>
               );
             })}
-          </div>
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-2 sm:w-[320px]">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="auto-opd-toggle"
-              className="cursor-pointer text-xs font-semibold"
-              style={{ color: "var(--text-primary)" }}
-            >
-              Auto OPD Schedule (IST)
-            </label>
-            <button
-              id="auto-opd-toggle"
-              type="button"
-              role="switch"
-              aria-checked={queueSchedule.autoOpdSchedule}
-              onClick={() =>
-                updateQueueSchedule({
-                  autoOpdSchedule: !queueSchedule.autoOpdSchedule,
-                })
-              }
-              className="spatial-focus relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors"
-              style={{
-                background: queueSchedule.autoOpdSchedule
-                  ? "var(--grad-emerald)"
-                  : "var(--pill-track-bg)",
-              }}
-            >
-              <motion.span
-                aria-hidden="true"
-                className="absolute h-5 w-5 rounded-full bg-white shadow-md"
-                animate={{ x: queueSchedule.autoOpdSchedule ? 22 : 2 }}
-                transition={reduced ? INSTANT : SPRING.entrance}
-              />
-            </button>
-          </div>
-          <div className="flex items-center gap-2">
-            <span
-              className="shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em]"
-              style={
-                opdSnapshot.isClosed
-                  ? {
-                      backgroundColor: "rgba(244, 63, 94, 0.14)",
-                      color: isLight ? "#E11D48" : "#FB7185",
-                    }
-                  : opdSnapshot.autoFallback
-                    ? {
-                        backgroundColor: "var(--cat-rest-bg)",
-                        color: isLight ? "#047857" : "#6EE7B7",
-                      }
-                    : {
-                        backgroundColor: "var(--cat-diag-bg)",
-                        color: "var(--cat-diag-text)",
-                      }
-              }
-            >
-              {opdSnapshot.isClosed
-                ? "Auto-Closed Now"
-                : opdSnapshot.autoFallback
-                  ? "Live Queue"
-                  : "Auto Off"}
-            </span>
-            <span
-              className="min-w-0 truncate text-[11px]"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              {opdSnapshot.isClosed
-                ? "Main site shows the Closed • Book Tomorrow fallback."
-                : opdSnapshot.autoFallback
-                  ? "Main site shows the live queue pill."
-                  : "Manual queue status controls the pill."}
-            </span>
           </div>
         </div>
       </section>

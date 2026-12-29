@@ -344,8 +344,8 @@ export function AdminSettingsTab() {
               className="text-xs"
               style={{ color: "var(--text-secondary)" }}
             >
-              Outside these hours, or on closed days, the main site auto-switches
-              to &ldquo;Clinic Closed &bull; Book Tomorrow&rdquo;.
+              In Auto (IST Schedule) mode, the main site automatically shows
+              pre-open, midday break, after-hours, and weekly-off banners.
             </p>
           </div>
         </div>
