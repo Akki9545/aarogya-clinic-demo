@@ -301,7 +301,7 @@ export function DeltaBadge({
       initial={animate ? { scale: 0, opacity: 0 } : false}
       animate={{ scale: 1, opacity: 1 }}
       transition={reduced ? INSTANT : SPRING.pop}
-      className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums"
+      className="badge-brand inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums"
       style={
         gradient
           ? {

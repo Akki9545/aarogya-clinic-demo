@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import Script from "next/script";
 import { ClinicStoreProvider } from "@/components/ClinicStoreProvider";
@@ -21,6 +21,15 @@ export const metadata: Metadata = {
   title: "Aarogya Dental & Implant Studio | Dharampeth, Nagpur",
   description:
     "Precision dental implants, smile design, and transparent clinical care at Aarogya Dental & Implant Studio in Dharampeth, Nagpur.",
+};
+
+/**
+ * Advertise both supported color schemes to the browser so auto-dark /
+ * force-dark engines (Samsung Internet on Android) can stop inverting
+ * our hand-tuned dark UI, bright cyan accents, and white SVG artwork.
+ */
+export const viewport: Viewport = {
+  colorScheme: "dark light",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -265,6 +265,13 @@
 html {
   scroll-behavior: smooth;
   background-color: var(--canvas-base);
+  color-scheme: dark;
+}
+
+/* Light theme class (toggled by ThemeProvider on <html>) — pin the
+ * document color scheme so force-dark engines stay out of light mode too. */
+html.light {
+  color-scheme: light;
 }
 
 body {
@@ -290,6 +297,25 @@ body {
   .spatial-stage {
     transition: none !important;
   }
+}
+
+/* ============================================================================
+ * Auto-dark / Force-dark engine protection (Samsung Internet, Android)
+ * Stop browsers from inverting our hand-tuned dark UI, bright cyan accents,
+ * and white SVG tooth illustrations when the OS-level dark mode is on.
+ * ========================================================================== */
+
+/* SVG artwork — tooth illustrations, monogram, treatment diagrams must
+ * never be re-tinted by Android Force-Dark (would turn white enamel
+ * charcoal). */
+svg {
+  forced-color-adjust: none;
+}
+
+/* Interactive brand badges (savings pills, "Added" tag, queue pills,
+ * status badges) — keep their vivid gradient/solid fills exact. */
+.badge-brand {
+  forced-color-adjust: none;
 }
 
 /* ============================================================================

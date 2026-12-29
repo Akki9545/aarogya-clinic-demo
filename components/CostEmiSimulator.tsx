@@ -489,7 +489,7 @@ export function CostEmiSimulator({
                     </span>
                     {includeBundle ? (
                       <span
-                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em]"
+                        className="badge-brand inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em]"
                         style={{
                           backgroundColor: "var(--queue-pill-bg)",
                           color: emeraldTextHex,
@@ -534,7 +534,7 @@ export function CostEmiSimulator({
               {/* Top summary badge */}
               <div className="flex items-center justify-between gap-2">
                 <span
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-2xl px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.04em] sm:rounded-full sm:text-[11px] sm:tracking-[0.08em]"
+                  className="badge-brand inline-flex max-w-full items-center gap-1.5 rounded-2xl px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.04em] sm:rounded-full sm:text-[11px] sm:tracking-[0.08em]"
                   style={{
                     backgroundColor: "var(--queue-pill-bg)",
                     color: emeraldTextHex,

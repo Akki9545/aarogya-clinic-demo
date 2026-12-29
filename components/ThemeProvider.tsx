@@ -23,10 +23,29 @@ function readDomTheme(): ThemeMode {
     : "dark";
 }
 
+/**
+ * Sync the document-level `<meta name="color-scheme">` hint to the active
+ * theme so auto-dark / force-dark engines (Samsung Internet on Android)
+ * never invert our hand-tuned dark UI, bright cyan accents, or white SVG
+ * artwork. We narrow the static `dark light` declaration to the concrete
+ * scheme currently in use.
+ */
+function syncColorSchemeMeta(mode: ThemeMode): void {
+  if (typeof document === "undefined") return;
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.setAttribute("name", "color-scheme");
+    document.head.appendChild(meta);
+  }
+  meta.setAttribute("content", mode);
+}
+
 function applyDomTheme(mode: ThemeMode): void {
   if (typeof document === "undefined") return;
   document.documentElement.setAttribute("data-theme", mode);
   document.documentElement.classList.toggle("light", mode === "light");
+  syncColorSchemeMeta(mode);
 }
 
 function notifyListeners(): void {
