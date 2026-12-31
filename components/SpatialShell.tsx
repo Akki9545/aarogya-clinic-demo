@@ -36,6 +36,7 @@ import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { PulseBars } from "@/components/MotionPrimitives";
 import { SiteMenuButton, SiteNavDrawer } from "@/components/SiteNavDrawer";
 import { useTheme } from "@/components/ThemeProvider";
+import { VoiceAgentWidget } from "@/components/VoiceAgentWidget";
 import { NAV_ITEMS, type SectionId } from "@/lib/clinic";
 import {
   buildTelHref,
@@ -735,6 +736,9 @@ export function SpatialShell({ children }: SpatialShellProps) {
         onClose={closeDrawer}
         returnFocusRef={menuTriggerRef}
       />
+
+      {/* Floating AI voice receptionist launcher (iframe loads on open) */}
+      <VoiceAgentWidget />
     </div>
   );
 }

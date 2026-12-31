@@ -24,14 +24,19 @@
 .DS_Store
 *.pem
 
+# local voice-lead storage (demo webhook receiver)
+/data/
+
 # debug
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# env files (keep the committed template trackable; ignore local overrides)
+.env
+.env.local
+!.env.example
 
 # vercel
 .vercel

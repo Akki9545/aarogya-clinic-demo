@@ -31,6 +31,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { SiteMenuButton, SiteNavDrawer } from "@/components/SiteNavDrawer";
 import { useTheme } from "@/components/ThemeProvider";
+import { VoiceAgentWidget } from "@/components/VoiceAgentWidget";
 import { STUDIO_LOCATION } from "@/lib/booking";
 import { CARE_STERILIZATION_INDEX } from "@/lib/care";
 import { buildTelHref, deriveDoctorInitials } from "@/lib/clinicStore";
@@ -909,6 +910,9 @@ export function AboutClinicPage() {
         onClose={closeDrawer}
         returnFocusRef={menuTriggerRef}
       />
+
+      {/* AI voice receptionist launcher (page keeps a sticky bottom bar on desktop) */}
+      <VoiceAgentWidget stickyBarOnDesktop />
     </div>
   );
 }

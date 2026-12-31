@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle,
   ArrowLeft,
+  AudioLines,
   CalendarCheck2,
   Images,
   Inbox,
@@ -29,6 +30,7 @@ import { AdminRateCardTab } from "@/components/admin/AdminRateCardTab";
 import { AdminReviewInboxTab } from "@/components/admin/AdminReviewInboxTab";
 import { AdminSettingsTab } from "@/components/admin/AdminSettingsTab";
 import { AdminSmileGalleryTab } from "@/components/admin/AdminSmileGalleryTab";
+import { AdminVoiceLeadsTab } from "@/components/admin/AdminVoiceLeadsTab";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
 import type { QuickSendPrefill } from "@/lib/postOpGuides";
 
@@ -39,6 +41,7 @@ type AdminTabId =
   | "gallery"
   | "quicksend"
   | "review"
+  | "voice"
   | "settings";
 
 interface AdminNavItem {
@@ -101,6 +104,15 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     description:
       "Private 1–3 star feedback from /review: resolve, reopen, and WhatsApp follow-ups.",
     icon: Inbox,
+  },
+  {
+    id: "voice",
+    label: "AI Voice Leads",
+    sidebarLabel: "Voice Leads",
+    shortLabel: "Voice",
+    description:
+      "Leads captured by the local AI voice agent via webhook: status, WhatsApp follow-ups, and cleanup.",
+    icon: AudioLines,
   },
   {
     id: "settings",
@@ -497,6 +509,8 @@ export function AdminConsole() {
                 <AdminQuickSendTab prefill={quickSendPrefill} />
               ) : activeTab === "review" ? (
                 <AdminReviewInboxTab />
+              ) : activeTab === "voice" ? (
+                <AdminVoiceLeadsTab />
               ) : (
                 <AdminSettingsTab />
               )}
@@ -505,12 +519,12 @@ export function AdminConsole() {
         </main>
       </div>
 
-      {/* Mobile / Tablet Bottom Glass Dock (360px safe, 7 equal tabs >= 44px each) */}
+      {/* Mobile / Tablet Bottom Glass Dock (360px safe: 8 tabs, swipeable, each >= 44px) */}
       <nav
         aria-label="Mobile admin navigation"
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden"
       >
-        <div className="glass-2 pointer-events-auto grid w-full max-w-[460px] grid-cols-7 rounded-full p-1">
+        <div className="glass-2 pointer-events-auto flex w-full max-w-[460px] snap-x items-center gap-0.5 overflow-x-auto rounded-full p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {ADMIN_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -525,7 +539,7 @@ export function AdminConsole() {
                   }
                   setActiveTab(item.id);
                 }}
-                className="spatial-focus relative flex min-h-11 min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1 transition-colors"
+                className="spatial-focus relative flex min-h-11 w-[44px] shrink-0 cursor-pointer snap-center flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1 transition-colors sm:w-auto sm:min-w-[52px]"
                 style={{
                   color: isActive ? "#FFFFFF" : "var(--text-secondary)",
                 }}

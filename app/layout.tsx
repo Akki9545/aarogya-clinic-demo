@@ -46,6 +46,23 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           src="/theme-init.js"
           strategy="beforeInteractive"
         />
+        {/* VoiceDesk AI public voice widget — external, one-line embed. */}
+        <Script
+          id="voicedesk"
+          src={`${process.env.NEXT_PUBLIC_VOICEDESK_URL ?? "https://voicedesk-ai-production-15fd93fd.up.railway.app"}/widget.js`}
+          strategy="afterInteractive"
+          data-title="Talk to AI Receptionist"
+          data-niche="dental_clinic"
+          data-business="Aarogya Dental & Implant Studio"
+          data-accent="#0d9488"
+        />
+        {/* Host-side offset so the widget's FAB stacks above this site's
+            existing floating pill / mobile dock without overlapping. */}
+        <Script
+          id="voicedesk-offset"
+          src="/voicedesk-offset.js"
+          strategy="afterInteractive"
+        />
         <ThemeProvider>
           <ClinicStoreProvider>{children}</ClinicStoreProvider>
         </ThemeProvider>

@@ -6,6 +6,7 @@ import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { useTheme } from "@/components/ThemeProvider";
 import { BrandMark } from "@/components/BrandMark";
 import { ReviewShield } from "@/components/ReviewShield";
+import { VoiceAgentWidget } from "@/components/VoiceAgentWidget";
 
 /**
  * Client wrapper providing the ambient dual-mode backdrop, a compact glass
@@ -89,6 +90,9 @@ export function ReviewShell() {
       <main className="flex flex-1 items-start justify-center px-4 pb-16 pt-6 sm:pt-10">
         <ReviewShield profile={profile} />
       </main>
+
+      {/* AI voice receptionist launcher — no bottom bar on this page */}
+      <VoiceAgentWidget freeFloating />
     </div>
   );
 }
