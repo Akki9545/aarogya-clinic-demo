@@ -580,3 +580,194 @@ svg {
     break-inside: avoid;
   }
 }
+
+/* ============================================================================
+ * Admin Printable Assets Stylesheet (A5 Dual-QR Standee & A4 3x5 Rx Stickers)
+ * Strictly isolated via data-admin-print-open so /admin UI, top chrome, and
+ * bottom navigation never appear in printed PDFs and ComplianceRateCard print
+ * styles remain untouched.
+ * ========================================================================== */
+
+@page admin-standee-a5 {
+  size: 148mm 210mm;
+  margin: 0;
+}
+
+@page admin-sticker-a4 {
+  size: 210mm 297mm;
+  margin: 0;
+}
+
+@media print {
+  html[data-admin-print-open="true"],
+  html[data-admin-print-open="true"] body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html[data-admin-print-open="true"] body > :not(.admin-print-portal-root) {
+    display: none !important;
+  }
+
+  html[data-admin-print-open="true"] .admin-print-portal-root {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  html[data-admin-print-open="true"][data-admin-print-kind="a5-standee"]
+    .admin-print-portal-root {
+    page: admin-standee-a5;
+  }
+
+  html[data-admin-print-open="true"][data-admin-print-kind="a4-stickers"]
+    .admin-print-portal-root {
+    page: admin-sticker-a4;
+  }
+
+  html[data-admin-print-open="true"] .admin-print-no-print {
+    display: none !important;
+  }
+
+  html[data-admin-print-open="true"] .admin-print-modal-shell,
+  html[data-admin-print-open="true"] .admin-print-scroll-tray {
+    position: static !important;
+    transform: none !important;
+    max-width: none !important;
+    max-height: none !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  /* Exact A5 Portrait Dual-QR Reception Standee (148mm x 210mm) */
+  html[data-admin-print-open="true"][data-admin-print-kind="a5-standee"]
+    #admin-a5-standee-print {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    width: 148mm !important;
+    max-width: none !important;
+    height: 209mm !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    overflow: hidden !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Exact two-column row layout inside printed A5 QR blocks */
+  html[data-admin-print-open="true"][data-admin-print-kind="a5-standee"]
+    #admin-a5-standee-print section {
+    display: grid !important;
+    grid-template-columns: 40mm minmax(0, 1fr) !important;
+    text-align: left !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html[data-admin-print-open="true"][data-admin-print-kind="a5-standee"]
+    #admin-a5-standee-print section > div:first-child {
+    width: 40mm !important;
+    margin: 0 !important;
+  }
+
+  html[data-admin-print-open="true"][data-admin-print-kind="a5-standee"]
+    #admin-a5-standee-print section > div:last-child {
+    text-align: left !important;
+    align-items: flex-start !important;
+  }
+
+  html[data-admin-print-open="true"][data-admin-print-kind="a5-standee"]
+    #admin-a5-standee-print section span {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+
+  html[data-admin-print-open="true"][data-admin-print-kind="a5-standee"]
+    #admin-a5-standee-print .admin-standee-stars {
+    justify-content: flex-start !important;
+  }
+
+  /* Exact A4 Portrait Rx Pad QR Sticker Sheet (210mm x 297mm, 3x5 = 15 labels) */
+  html[data-admin-print-open="true"][data-admin-print-kind="a4-stickers"]
+    #admin-a4-stickers-print {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    width: 210mm !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 296mm !important;
+    margin: 0 !important;
+    padding: 8mm !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    overflow: hidden !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html[data-admin-print-open="true"][data-admin-print-kind="a4-stickers"]
+    #admin-a4-stickers-print .admin-sticker-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    grid-template-rows: repeat(5, minmax(0, 1fr)) !important;
+    gap: 3.5mm !important;
+    flex: 1 1 auto !important;
+  }
+
+  html[data-admin-print-open="true"][data-admin-print-kind="a4-stickers"]
+    #admin-a4-stickers-print .admin-sticker-cell {
+    border: 0.75pt dashed #94a3b8 !important;
+    border-radius: 3mm !important;
+    padding: 2.5mm !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html[data-admin-print-open="true"][data-admin-print-kind="a4-stickers"]
+    #admin-a4-stickers-print .admin-sticker-cell > div:first-child {
+    width: 26mm !important;
+    height: 26mm !important;
+  }
+}

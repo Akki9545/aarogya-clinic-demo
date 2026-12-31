@@ -13,6 +13,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { useTheme } from "@/components/ThemeProvider";
+import { AdminQrStandeeCard } from "@/components/admin/AdminQrStandeeCard";
 import {
   SLOT_AVAILABILITY_OPTIONS,
   STORE_LIMITS,
@@ -983,6 +984,9 @@ export function AdminSettingsTab() {
           </div>
         </div>
       </section>
+
+      {/* Reception QR Standee & Printable Assets */}
+      <AdminQrStandeeCard />
 
       {/* Presentation Reset Control */}
       <section className="glass-1 flex flex-col gap-3.5 rounded-[22px] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
