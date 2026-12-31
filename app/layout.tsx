@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import Script from "next/script";
+import { Suspense } from "react";
 import { ClinicStoreProvider } from "@/components/ClinicStoreProvider";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { VoiceDeskWidget } from "@/components/VoiceDeskWidget";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -46,23 +48,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           src="/theme-init.js"
           strategy="beforeInteractive"
         />
-        {/* VoiceDesk AI public voice widget — external, one-line embed. */}
-        <Script
-          id="voicedesk"
-          src={`${process.env.NEXT_PUBLIC_VOICEDESK_URL ?? "https://voicedesk-ai-production-15fd93fd.up.railway.app"}/widget.js`}
-          strategy="afterInteractive"
-          data-title="Talk to AI Receptionist"
-          data-niche="dental_clinic"
-          data-business="Aarogya Dental & Implant Studio"
-          data-accent="#0d9488"
-        />
-        {/* Host-side offset so the widget's FAB stacks above this site's
-            existing floating pill / mobile dock without overlapping. */}
-        <Script
-          id="voicedesk-offset"
-          src="/voicedesk-offset.js"
-          strategy="afterInteractive"
-        />
+        <Suspense fallback={null}>
+          <VoiceDeskWidget />
+        </Suspense>
         <ThemeProvider>
           <ClinicStoreProvider>{children}</ClinicStoreProvider>
         </ThemeProvider>

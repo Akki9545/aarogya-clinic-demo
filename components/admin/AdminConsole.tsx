@@ -6,24 +6,31 @@ import {
   ArrowLeft,
   AudioLines,
   CalendarCheck2,
+  CheckCircle2,
+  CloudUpload,
+  Headset,
   Images,
   Inbox,
   LayoutDashboard,
+  LogOut,
   MessageCircle,
   Moon,
   Radio,
   ReceiptText,
+  RefreshCw,
   Settings2,
   Sun,
   X,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { useTheme } from "@/components/ThemeProvider";
+import { AdminAiLeadsTab } from "@/components/admin/AdminAiLeadsTab";
 import { AdminAppointmentsTab } from "@/components/admin/AdminAppointmentsTab";
+import { AdminLoginGate } from "@/components/admin/AdminLoginGate";
 import { AdminOverviewTab } from "@/components/admin/AdminOverviewTab";
 import { AdminQuickSendTab } from "@/components/admin/AdminQuickSendTab";
 import { AdminRateCardTab } from "@/components/admin/AdminRateCardTab";
@@ -31,6 +38,7 @@ import { AdminReviewInboxTab } from "@/components/admin/AdminReviewInboxTab";
 import { AdminSettingsTab } from "@/components/admin/AdminSettingsTab";
 import { AdminSmileGalleryTab } from "@/components/admin/AdminSmileGalleryTab";
 import { AdminVoiceLeadsTab } from "@/components/admin/AdminVoiceLeadsTab";
+import { useVoiceDeskSync } from "@/components/admin/useVoiceDeskSync";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
 import type { QuickSendPrefill } from "@/lib/postOpGuides";
 
@@ -42,6 +50,7 @@ type AdminTabId =
   | "quicksend"
   | "review"
   | "voice"
+  | "ai-leads"
   | "settings";
 
 interface AdminNavItem {
@@ -115,6 +124,15 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     icon: AudioLines,
   },
   {
+    id: "ai-leads",
+    label: "AI Leads",
+    sidebarLabel: "AI Leads",
+    shortLabel: "AI",
+    description:
+      "Single-login VoiceDesk AI receptionist portal for calls, transcripts, and live leads.",
+    icon: Headset,
+  },
+  {
     id: "settings",
     label: "Slots & Clinic Settings",
     sidebarLabel: "Slots & Settings",
@@ -123,6 +141,22 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     icon: Settings2,
   },
 ] as const;
+
+function formatLastSyncedTime(iso: string | null): string {
+  if (!iso) return "Not synced yet";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "Not synced yet";
+  return date.toLocaleTimeString("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+interface AdminSessionState {
+  checked: boolean;
+  configured: boolean;
+  authenticated: boolean;
+}
 
 /**
  * Spatial Clinic Management Admin Console rendered at `/admin`.
@@ -133,6 +167,7 @@ const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
 export function AdminConsole() {
   const { isLight, toggleTheme } = useTheme();
   const {
+    state,
     profile,
     appointments,
     unreadFeedbackCount,
@@ -142,6 +177,79 @@ export function AdminConsole() {
   const reduced = useReducedMotion() === true;
   const [activeTab, setActiveTab] = useState<AdminTabId>("overview");
   const [quickSendPrefill, setQuickSendPrefill] = useState<QuickSendPrefill | null>(null);
+  const [session, setSession] = useState<AdminSessionState>({
+    checked: false,
+    configured: false,
+    authenticated: false,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/admin/session", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = (await response.json()) as {
+          configured?: boolean;
+          authenticated?: boolean;
+        };
+        if (cancelled) return;
+        setSession({
+          checked: true,
+          configured: data.configured === true,
+          authenticated: data.authenticated === true,
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSession({
+          checked: true,
+          configured: false,
+          authenticated: false,
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleAuthenticated = useCallback(() => {
+    setSession({
+      checked: true,
+      configured: true,
+      authenticated: true,
+    });
+  }, []);
+
+  const handleSessionExpired = useCallback(() => {
+    setSession((prev) => ({
+      ...prev,
+      checked: true,
+      authenticated: false,
+    }));
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await fetch("/api/admin/logout", {
+        method: "POST",
+        cache: "no-store",
+      });
+    } catch {
+      // Clear local authenticated view regardless of transient network errors.
+    }
+    setSession((prev) => ({
+      ...prev,
+      authenticated: false,
+    }));
+  }, []);
+
+  const voiceDeskSync = useVoiceDeskSync({
+    state,
+    enabled: session.checked && session.configured && session.authenticated,
+    adminConfigured: session.configured,
+    onSessionExpired: handleSessionExpired,
+  });
 
   const pendingCount = useMemo(
     () => appointments.filter((apt) => apt.status === "Pending").length,
@@ -165,6 +273,44 @@ export function AdminConsole() {
     ADMIN_NAV_ITEMS.find((item) => item.id === activeTab) ?? ADMIN_NAV_ITEMS[0];
   const backdropTransition = reduced ? INSTANT : { duration: 0.4, ease: EASE };
   const pillTransition = reduced ? INSTANT : SPRING.entrance;
+
+  if (!session.checked) {
+    return (
+      <div
+        className="flex min-h-screen items-center justify-center px-4"
+        style={{ backgroundColor: isLight ? "#F8FAFC" : "#060B14" }}
+      >
+        <div
+          aria-busy="true"
+          className="glass-1 flex items-center gap-3 rounded-full px-5 py-3"
+        >
+          <RefreshCw
+            size={16}
+            strokeWidth={2.2}
+            className={reduced ? "" : "animate-spin"}
+            style={{ color: "var(--accent-primary)" }}
+            aria-hidden="true"
+          />
+          <span
+            className="font-mono text-xs font-semibold uppercase tracking-[0.08em]"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            Checking Admin Session
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (session.configured && !session.authenticated) {
+    return (
+      <AdminLoginGate
+        clinicName={profile.clinicName}
+        locationShort={profile.locationShort}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-clip">
@@ -293,6 +439,26 @@ export function AdminConsole() {
                 <Moon size={18} strokeWidth={2} aria-hidden="true" />
               )}
             </button>
+
+            {session.authenticated ? (
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                aria-label="Sign out of admin console"
+                title="Sign out"
+                className="spatial-focus inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full sm:w-auto sm:gap-1.5 sm:px-3.5"
+                style={{
+                  backgroundColor: "var(--pill-track-bg)",
+                  borderTop: "1px solid var(--pill-track-spec)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <LogOut size={16} strokeWidth={2} aria-hidden="true" />
+                <span className="hidden text-xs font-semibold sm:inline">
+                  Sign Out
+                </span>
+              </button>
+            ) : null}
 
             <Link
               href="/"
@@ -426,20 +592,143 @@ export function AdminConsole() {
 
         {/* Active Panel */}
         <main className="flex min-w-0 flex-col gap-5">
-          <div className="flex flex-col gap-1">
-            <h1
-              className="text-[24px] font-bold leading-tight tracking-[-0.025em] sm:text-[30px]"
-              style={{ color: "var(--text-primary)" }}
-            >
-              {activeNav.label}
-            </h1>
-            <p
-              className="text-sm leading-relaxed"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              {activeNav.description}
-            </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex min-w-0 flex-col gap-1">
+              <h1
+                className="text-[24px] font-bold leading-tight tracking-[-0.025em] sm:text-[30px]"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {activeNav.label}
+              </h1>
+              <p
+                className="text-sm leading-relaxed"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {activeNav.description}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+              <span
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 font-mono text-[11px] font-semibold tabular-nums"
+                style={{
+                  backgroundColor: voiceDeskSync.lastSyncedAt
+                    ? "var(--cat-rest-bg)"
+                    : "var(--surface-inset-bg)",
+                  color: voiceDeskSync.lastSyncedAt
+                    ? isLight
+                      ? "#047857"
+                      : "#6EE7B7"
+                    : "var(--text-secondary)",
+                }}
+              >
+                <CheckCircle2
+                  size={14}
+                  strokeWidth={2.2}
+                  aria-hidden="true"
+                />
+                <span>
+                  Last synced to AI:{" "}
+                  {formatLastSyncedTime(voiceDeskSync.lastSyncedAt)}
+                </span>
+              </span>
+
+              <motion.button
+                type="button"
+                onClick={voiceDeskSync.syncNow}
+                disabled={voiceDeskSync.isSyncing}
+                whileTap={reduced ? undefined : { scale: 0.97 }}
+                transition={SPRING.pop}
+                className="spatial-focus inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold whitespace-nowrap disabled:cursor-wait disabled:opacity-75"
+                style={{
+                  backgroundColor: "var(--cat-diag-bg)",
+                  borderTop: "1px solid var(--glass-1-spec)",
+                  color: "var(--cat-diag-text)",
+                }}
+              >
+                {voiceDeskSync.isSyncing ? (
+                  <RefreshCw
+                    size={14}
+                    strokeWidth={2.2}
+                    className={reduced ? "" : "animate-spin"}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <CloudUpload size={15} strokeWidth={2.1} aria-hidden="true" />
+                )}
+                <span>
+                  {voiceDeskSync.isSyncing ? "Syncing..." : "Sync to AI Now"}
+                </span>
+              </motion.button>
+            </div>
           </div>
+
+          <AnimatePresence initial={false}>
+            {voiceDeskSync.toast ? (
+              <motion.div
+                key={`vd-sync-${voiceDeskSync.toast.tone}`}
+                role={
+                  voiceDeskSync.toast.tone === "warning" ? "alert" : "status"
+                }
+                initial={reduced ? false : { opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduced ? undefined : { opacity: 0, y: -6 }}
+                transition={reduced ? INSTANT : { duration: 0.18, ease: EASE }}
+                className="flex items-start justify-between gap-3 rounded-[18px] p-3.5 sm:items-center sm:p-4"
+                style={
+                  voiceDeskSync.toast.tone === "success"
+                    ? {
+                        backgroundColor: "var(--cat-rest-bg)",
+                        borderTop: "1px solid rgba(52, 211, 153, 0.45)",
+                        color: isLight ? "#047857" : "#6EE7B7",
+                      }
+                    : {
+                        backgroundColor: isLight
+                          ? "rgba(245, 158, 11, 0.14)"
+                          : "rgba(245, 158, 11, 0.18)",
+                        borderTop: "1px solid rgba(251, 191, 36, 0.45)",
+                        color: isLight ? "#92400E" : "#FDE68A",
+                      }
+                }
+              >
+                <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
+                  {voiceDeskSync.toast.tone === "success" ? (
+                    <CheckCircle2
+                      size={18}
+                      strokeWidth={2.2}
+                      className="mt-0.5 shrink-0 sm:mt-0"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <AlertTriangle
+                      size={18}
+                      strokeWidth={2.2}
+                      className="mt-0.5 shrink-0 sm:mt-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <p className="text-xs font-medium leading-relaxed sm:text-[13px]">
+                    {voiceDeskSync.toast.message}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={voiceDeskSync.dismissToast}
+                  aria-label="Dismiss sync notification"
+                  className="spatial-focus inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full"
+                  style={{
+                    backgroundColor:
+                      voiceDeskSync.toast.tone === "success"
+                        ? "rgba(16, 185, 129, 0.16)"
+                        : "rgba(245, 158, 11, 0.18)",
+                    color: "inherit",
+                  }}
+                >
+                  <X size={16} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
 
           <AnimatePresence initial={false}>
             {storageWarning ? (
@@ -511,6 +800,12 @@ export function AdminConsole() {
                 <AdminReviewInboxTab />
               ) : activeTab === "voice" ? (
                 <AdminVoiceLeadsTab />
+              ) : activeTab === "ai-leads" ? (
+                <AdminAiLeadsTab
+                  adminConfigured={session.configured}
+                  authenticated={session.authenticated}
+                  onSessionExpired={handleSessionExpired}
+                />
               ) : (
                 <AdminSettingsTab />
               )}
@@ -519,7 +814,7 @@ export function AdminConsole() {
         </main>
       </div>
 
-      {/* Mobile / Tablet Bottom Glass Dock (360px safe: 8 tabs, swipeable, each >= 44px) */}
+      {/* Mobile / Tablet Bottom Glass Dock (360px safe: 9 tabs, swipeable, each >= 44px) */}
       <nav
         aria-label="Mobile admin navigation"
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden"
