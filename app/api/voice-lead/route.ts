@@ -1,7 +1,7 @@
 /**
  * Webhook receiver + read/update/delete API for AI Voice Agent leads.
  *
- * The local voice agent (default `http://127.0.0.1:8000`) POSTs a
+ * The voice agent POSTs a
  * standardized payload; when `VOICE_AGENT_WEBHOOK_SECRET` is set we
  * verify `X-Webhook-Signature` (HMAC-SHA256 of the raw request text),
  * persist to `data/voice-leads.json` (dedup by `lead_id`), and expose

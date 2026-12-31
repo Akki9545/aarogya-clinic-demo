@@ -1,7 +1,7 @@
 /**
  * Shared types and helpers for AI Voice Agent leads.
  *
- * The voice agent (default: http://127.0.0.1:8000) pushes standardized
+ * The voice agent pushes standardized
  * webhook payloads to `/api/voice-lead`; the Admin Console's "AI Voice
  * Leads" tab reads them back from `data/voice-leads.json` and offers
  * 1-click WhatsApp follow-ups in the patient's own language.

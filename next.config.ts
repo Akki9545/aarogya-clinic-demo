@@ -3,29 +3,17 @@ import type { NextConfig } from "next";
 const isDev = process.env.NODE_ENV === "development";
 
 /**
- * Origin of the local AI Voice Agent. The public widget embeds its `/widget`
- * iframe on clinic pages and pings its base URL for reachability, so both
- * must be whitelisted in the site's CSP / Permissions-Policy headers.
- */
-const voiceAgentOrigin =
-  process.env.NEXT_PUBLIC_VOICE_AGENT_URL || "http://127.0.0.1:8000";
-
-/**
  * Origin of the hosted VoiceDesk AI public voice widget. Its `<script>`
  * (widget.js), its sandboxed `/widget-frame` iframe, its `fetch` of
  * `/api/widget/config`, and the Cloudflare Turnstile challenge (used when
  * `turnstile_required` is enabled on the widget) all come from these
- * hosts, so script-src / frame-src / connect-src must allow them.
+ * hosts, so script-src / frame-src / connect-src and Permissions-Policy
+ * must allow them.
  */
-const voiceDeskOrigin =
+const voiceDeskOrigin = new URL(
   process.env.NEXT_PUBLIC_VOICEDESK_URL ||
-  "https://voicedesk-ai-production-15fd93fd.up.railway.app";
-
-/**
- * `host:port` form of the VoiceDesk origin, for the `Permissions-Policy`
- * origin list (which takes bare hosts, not URLs).
- */
-const voiceDeskHost = new URL(voiceDeskOrigin).host;
+    "https://voicedesk-ai-production-15fd93fd.up.railway.app",
+).origin;
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -33,8 +21,8 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self'",
-  `connect-src 'self' ${voiceAgentOrigin} ${voiceDeskOrigin} https://challenges.cloudflare.com`,
-  `frame-src 'self' ${voiceAgentOrigin} ${voiceDeskOrigin} https://challenges.cloudflare.com`,
+  `connect-src 'self' ${voiceDeskOrigin} https://challenges.cloudflare.com`,
+  `frame-src 'self' ${voiceDeskOrigin} https://challenges.cloudflare.com`,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -56,12 +44,11 @@ const securityHeaders = [
   },
   {
     key: "Permissions-Policy",
-    // Microphone must stay allowed for the embedded voice-agent widget
-    // (its iframe requests `allow="microphone"`). VoiceDesk's cross-origin
-    // sandboxed widget-frame needs its origin listed here too — a
-    // cross-origin iframe can only get mic permission when its own origin
-    // is allowed. Camera/geolocation stay blocked site-wide.
-    value: `camera=(), microphone=self ${voiceDeskHost}, geolocation=()`,
+    // Allow microphone for same-origin and VoiceDesk's cross-origin
+    // sandboxed widget-frame iframe (`allow="microphone"`). Structured-header
+    // syntax requires a parenthesized inner list with quoted origin URLs.
+    // Camera/geolocation stay blocked site-wide.
+    value: `camera=(), microphone=(self "${voiceDeskOrigin}"), geolocation=()`,
   },
   {
     key: "Strict-Transport-Security",

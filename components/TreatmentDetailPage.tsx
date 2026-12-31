@@ -27,7 +27,6 @@ import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { SiteMenuButton, SiteNavDrawer } from "@/components/SiteNavDrawer";
-import { VoiceAgentWidget } from "@/components/VoiceAgentWidget";
 import { useTheme } from "@/components/ThemeProvider";
 import { TreatmentArtwork } from "@/components/TreatmentArtwork";
 import { buildTelHref } from "@/lib/clinicStore";
@@ -964,9 +963,6 @@ export function TreatmentDetailPage({ slug }: TreatmentDetailPageProps) {
         onClose={closeDrawer}
         returnFocusRef={menuTriggerRef}
       />
-
-      {/* AI voice receptionist launcher (page keeps a sticky bottom bar on desktop) */}
-      <VoiceAgentWidget stickyBarOnDesktop />
     </div>
   );
 }

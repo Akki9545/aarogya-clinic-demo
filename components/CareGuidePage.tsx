@@ -21,7 +21,6 @@ import { Suspense, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { useClinicStore } from "@/components/ClinicStoreProvider";
 import { useTheme } from "@/components/ThemeProvider";
-import { VoiceAgentWidget } from "@/components/VoiceAgentWidget";
 import { buildTelHref } from "@/lib/clinicStore";
 import { EASE, INSTANT, SPRING } from "@/lib/motion";
 import {
@@ -470,9 +469,6 @@ function CareGuideBody({
           </Link>
         </div>
       </div>
-
-      {/* AI voice receptionist — follows the guide's active language */}
-      <VoiceAgentWidget language={lang} stickyBarOnDesktop />
     </div>
   );
 }
